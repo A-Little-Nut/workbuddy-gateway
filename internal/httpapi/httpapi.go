@@ -25,10 +25,19 @@ type Options struct {
 	UI http.Handler
 	// Limiter bounds the /v1 surface; nil means unlimited.
 	Limiter *Limiter
+	// CORSOrigins lists the browser origins allowed to call /v1. Empty
+	// disables the header; "*" allows any origin (the API is key-authed and
+	// does not use cookies, so a wildcard cannot be abused for credentials).
+	CORSOrigins []string
 }
 
 // NewRouter returns the gateway's HTTP handler.
 func NewRouter(o Options) http.Handler {
+	handler := newMux(o)
+	return cors(o.CORSOrigins, handler)
+}
+
+func newMux(o Options) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		c := o.Pool.Counts()

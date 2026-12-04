@@ -171,6 +171,7 @@ func serve(configPath string) error {
 			Upstream:    up,
 			UI:          ui,
 			Limiter:     limiter(cfg),
+			CORSOrigins: cfg.CORSOrigins,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		// A client that stalls mid-body would otherwise hold an in-flight slot

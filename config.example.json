@@ -7,6 +7,9 @@
     "deepseek-v3.1",
     "glm-5.2"
   ],
+  "cors_origins": [
+    "*"
+  ],
   "rate_limit": {
     "enabled": false,
     "per_minute": 600

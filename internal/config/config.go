@@ -14,18 +14,22 @@ import (
 
 // Config is the on-disk configuration (config.json).
 type Config struct {
-	Listen    string    `json:"listen"`
-	APIKey    string    `json:"api_key"`
-	AuthDir   string    `json:"auth_dir"`
-	StateFile string    `json:"state_file"`
-	Models    []string  `json:"models"`
-	RateLimit RateLimit `json:"rate_limit"`
-	Prompt    Prompt    `json:"prompt"`
-	Features  Features  `json:"features"`
-	Upstream  Upstream  `json:"upstream"`
-	Pool      Pool      `json:"pool"`
-	UI        UI        `json:"ui"`
-	Tasks     Tasks     `json:"tasks"`
+	Listen    string   `json:"listen"`
+	APIKey    string   `json:"api_key"`
+	AuthDir   string   `json:"auth_dir"`
+	StateFile string   `json:"state_file"`
+	Models    []string `json:"models"`
+	// CORSOrigins lists the browser origins allowed to call /v1. The default
+	// is ["*"]: the API is key-authed and does not use cookies, and browser
+	// clients such as DEEIX or LobeChat call it from another origin.
+	CORSOrigins []string  `json:"cors_origins"`
+	RateLimit   RateLimit `json:"rate_limit"`
+	Prompt      Prompt    `json:"prompt"`
+	Features    Features  `json:"features"`
+	Upstream    Upstream  `json:"upstream"`
+	Pool        Pool      `json:"pool"`
+	UI          UI        `json:"ui"`
+	Tasks       Tasks     `json:"tasks"`
 }
 
 // RateLimit bounds how many requests one API key may issue per minute.
@@ -198,9 +202,10 @@ type Tasks struct {
 // Default returns the baseline configuration used before any file is read.
 func Default() Config {
 	return Config{
-		Listen:    ":7863",
-		AuthDir:   "./auths",
-		StateFile: "./data/state.json",
+		Listen:      ":7863",
+		CORSOrigins: []string{"*"},
+		AuthDir:     "./auths",
+		StateFile:   "./data/state.json",
 		Upstream: Upstream{
 			Timeout:       "120s",
 			HeaderTimeout: "120s",
