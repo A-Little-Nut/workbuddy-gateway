@@ -16,7 +16,9 @@ import (
 type Options struct {
 	APIKey string
 	Models []string
-	Pool   *pool.Pool
+	// ModelSource, when set, supplies the live catalogue fetched from upstream.
+	ModelSource func() []upstream.ModelInfo
+	Pool        *pool.Pool
 	// Upstream serves chat completions. When nil the endpoint reports 503.
 	Upstream *upstream.Client
 	// UI is mounted at /ui when non-nil.
@@ -57,13 +59,25 @@ func NewRouter(o Options) http.Handler {
 
 	mux.HandleFunc("GET /v1/models", auth(func(w http.ResponseWriter, r *http.Request) {
 		type model struct {
-			ID      string `json:"id"`
-			Object  string `json:"object"`
-			OwnedBy string `json:"owned_by"`
+			ID            string `json:"id"`
+			Object        string `json:"object"`
+			OwnedBy       string `json:"owned_by"`
+			ContextLength int64  `json:"context_length,omitempty"`
+			MaxOutput     int64  `json:"max_output_tokens,omitempty"`
 		}
-		out := make([]model, 0, len(o.Models))
-		for _, m := range o.Models {
-			out = append(out, model{ID: m, Object: "model", OwnedBy: "workbuddy"})
+		var out []model
+		if o.ModelSource != nil {
+			for _, m := range o.ModelSource() {
+				out = append(out, model{
+					ID: m.ID, Object: "model", OwnedBy: "workbuddy",
+					ContextLength: m.ContextWindow, MaxOutput: m.MaxTokens,
+				})
+			}
+		}
+		if len(out) == 0 {
+			for _, m := range o.Models {
+				out = append(out, model{ID: m, Object: "model", OwnedBy: "workbuddy"})
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": out})
 	}))

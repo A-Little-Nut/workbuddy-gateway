@@ -1,38 +1,14 @@
-// Daily check-in for one account.
+// Daily check-in.
 //
-// The host calls run(ctx) with:
-//   ctx.account  {uid, realm, access_token, base_url}
-//   ctx.input    free-form object from the scheduler
-// Host globals: http({method,url,body,headers}), log(...), sleep(ms).
-//
-// Returns {ok: bool, credits: number|null, message: string}. The scheduler
-// records the result and, when credits come back, feeds them to the pool.
+// Host globals: checkin(), credits(), refresh(), log(...), sleep(ms).
+// checkin() hits the upstream, treats "already checked in" as success and
+// refreshes the pool's credit figure. Returns {ok, already} or {ok:false}.
 
 function run(ctx) {
-  var account = ctx.account;
-  var res = http({
-    method: "POST",
-    url: account.base_url + "/v2/plugin/checkin",
-    headers: {
-      "Authorization": "Bearer " + account.access_token,
-      "Content-Type": "application/json"
-    },
-    body: "{}"
-  });
-
-  if (res.status === 401) {
-    return { ok: false, credits: null, message: "token rejected" };
+  var res = checkin();
+  if (!res.ok) {
+    return { task: "checkin", uid: ctx.account.uid, ok: false, message: res.message };
   }
-  if (res.status !== 200) {
-    return { ok: false, credits: null, message: "status " + res.status };
-  }
-
-  var body = JSON.parse(res.body);
-  var credits = body && body.data && body.data.credits;
-  log("check-in ok for " + account.uid);
-  return {
-    ok: true,
-    credits: typeof credits === "number" ? credits : null,
-    message: "checked in"
-  };
+  log("check-in ok uid=" + ctx.account.uid + " already=" + res.already);
+  return { task: "checkin", uid: ctx.account.uid, ok: true, already: res.already };
 }

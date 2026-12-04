@@ -47,6 +47,13 @@ func New(d Deps) *Runtime {
 // `http`, so a task reads top-to-bottom and there is no promise scheduler to
 // reason about. Long sleeps are cancellable through ctx.
 func (r *Runtime) Run(ctx context.Context, name, src string, input map[string]any) (any, error) {
+	return r.RunBindings(ctx, name, src, input, nil)
+}
+
+// RunBindings is Run with extra host functions exposed to the script. Each value
+// is bound as a global, so a task can call checkin() or refresh() that the
+// scheduler closed over one account.
+func (r *Runtime) RunBindings(ctx context.Context, name, src string, input map[string]any, extra map[string]any) (any, error) {
 	vm := goja.New()
 	vm.SetFieldNameMapper(goja.TagFieldNameMapper("json", true))
 
@@ -91,6 +98,10 @@ func (r *Runtime) Run(ctx context.Context, name, src string, input map[string]an
 		}
 		return goja.Undefined()
 	})
+
+	for k, v := range extra {
+		mustSet(k, v)
+	}
 
 	done := make(chan struct{})
 	defer close(done)

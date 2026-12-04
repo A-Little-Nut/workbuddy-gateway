@@ -61,6 +61,7 @@ type UI struct {
 // Tasks holds the JavaScript scheduler settings.
 type Tasks struct {
 	Enabled bool             `json:"enabled"`
+	Dir     string           `json:"dir"`
 	Hours   map[string][]int `json:"hours"`
 }
 
@@ -91,6 +92,7 @@ func Default() Config {
 			SessionTTL: "12h",
 		},
 		Tasks: Tasks{
+			Dir:   "tasks",
 			Hours: map[string][]int{"checkin": {9, 21}, "keepalive": {22}},
 		},
 	}

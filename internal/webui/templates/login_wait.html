@@ -1,0 +1,28 @@
+{{define "login_wait"}}{{template "head" .}}
+<div class="mx-auto mt-16 max-w-xl card bg-base-100 shadow-xl">
+  <div class="card-body">
+    <h1 class="card-title">Finish signing in</h1>
+    <p class="text-sm opacity-70">Open this link in a browser and approve the sign-in:</p>
+    <a class="link link-primary break-all" href="{{.AuthURL}}" target="_blank" rel="noreferrer">{{.AuthURL}}</a>
+    <div id="status" class="mt-4"
+         hx-get="/ui/accounts/new/{{.State}}/status"
+         hx-trigger="load, every 2s"
+         hx-swap="innerHTML">
+      <span class="loading loading-spinner loading-sm"></span>
+      <span class="text-sm opacity-70">waiting…</span>
+    </div>
+    <a class="btn btn-ghost btn-sm mt-4" href="/ui">Back to accounts</a>
+  </div>
+</div>
+{{template "foot" .}}{{end}}
+
+{{define "login_status"}}
+{{if .Added}}
+  <div class="alert alert-success text-sm">Account {{.UID}} added. It joins the pool within a few seconds.</div>
+{{else if .Error}}
+  <div class="alert alert-error text-sm">{{.Error}}</div>
+{{else}}
+  <span class="loading loading-spinner loading-sm"></span>
+  <span class="text-sm opacity-70">waiting for the browser…</span>
+{{end}}
+{{end}}

@@ -17,10 +17,13 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"git.nite07.com/nite/workbuddy-gateway/internal/accountlogin"
 	"git.nite07.com/nite/workbuddy-gateway/internal/config"
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
+	"git.nite07.com/nite/workbuddy-gateway/internal/upstream"
 )
 
 //go:embed templates/*.html
@@ -31,7 +34,13 @@ var assetFS embed.FS
 
 // Options configures the UI server.
 type Options struct {
-	Pool         *pool.Pool
+	Pool *pool.Pool
+	// Upstream is used for the credits refresh action.
+	Upstream *upstream.Client
+	// Login drives the device-code sign-in.
+	Login *accountlogin.Service
+	// AuthDir is where a completed sign-in writes its credential file.
+	AuthDir      string
 	PasswordHash string
 	SessionTTL   time.Duration
 	// Secret signs session cookies. Generate once and keep it in data/.
@@ -47,6 +56,7 @@ type Server struct {
 	mux    *http.ServeMux
 	now    func() time.Time
 	assets http.Handler
+	logins *sync.Map
 }
 
 const cookieName = "wb2api_session"
@@ -99,6 +109,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/disable", s.requireSession(s.disable))
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/enable", s.requireSession(s.enable))
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/cooldown/clear", s.requireSession(s.clearCooldown))
+	s.mux.HandleFunc("POST /ui/accounts/{uid}/credits", s.requireSession(s.refreshCredits))
+	s.mux.HandleFunc("GET /ui/accounts/new", s.requireSession(s.addAccountForm))
+	s.mux.HandleFunc("POST /ui/accounts/new", s.requireSession(s.addAccountStart))
+	s.mux.HandleFunc("GET /ui/accounts/new/{state}", s.requireSession(s.addAccountWait))
+	s.mux.HandleFunc("GET /ui/accounts/new/{state}/status", s.requireSession(s.addAccountStatus))
 }
 
 // ServeHTTP mounts the UI. Paths are rooted at /ui.
@@ -185,6 +200,11 @@ type page struct {
 	Version  string
 	Counts   pool.Counts
 	Accounts []pool.Status
+	Waiting  bool
+	Added    bool
+	UID      string
+	AuthURL  string
+	State    string
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, data page) {

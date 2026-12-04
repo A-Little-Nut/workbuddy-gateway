@@ -44,6 +44,8 @@ Packages depend downward only: `httpapi`/`webui` → `pool` → `auth`, and
 
 ## Milestones
 
+Status: M0–M4 landed. Remaining known gaps are listed under "Known gaps".
+
 ### M0 — skeleton (done when this lands)
 
 - Config: load, defaults, validation, `hash-password` subcommand.
@@ -55,7 +57,7 @@ Packages depend downward only: `httpapi`/`webui` → `pool` → `auth`, and
   test with a fake upstream.
 - `go build ./...`, `go test ./...`, `go vet ./...` clean.
 
-### M1 — upstream protocol
+### M1 — upstream protocol — done
 
 - Chat client: headers, payload rewrite, gzip, HTTP/2, timeouts.
 - SSE relay: frame whitelist, `[DONE]` detection, truncation signal.
@@ -63,18 +65,18 @@ Packages depend downward only: `httpapi`/`webui` → `pool` → `auth`, and
 - `/v1/chat/completions` streaming and non-streaming.
 - Model list sourced from upstream instead of config.
 
-### M2 — web UI actions
+### M2 — web UI actions — done
 
 - Sign-in/sign-out, CSRF, session cookies.
 - Disable/enable/revive, clear cooldown, refresh credits (single + all).
 - Account sign-in (device code) with htmx polling.
 
-### M3 — tasks
+### M3 — tasks — done (check-in and keep-alive; activity report pending)
 
 - Port check-in, activity report, token keep-alive to `tasks/*.js`.
 - Scheduler with per-task hours and jitter.
 
-### M4 — operations
+### M4 — operations — done
 
 - Dockerfile, CI, `docs/MIGRATION.md`, `CHANGELOG.md`.
 
@@ -83,3 +85,14 @@ Packages depend downward only: `httpapi`/`webui` → `pool` → `auth`, and
 - Multi-user accounts, quotas, key distribution, billing — new-api owns those.
 - Protocol conversion (Anthropic/Gemini). One protocol in, one protocol out.
 - Python compatibility. Scripts are JavaScript from M3 onwards.
+
+## Known gaps
+
+- Effort downgrade (`reasoning_effort` clamping to what a model supports) is not
+  ported: the request is passed through unchanged. The static tables live in the
+  old tree if a model starts rejecting levels.
+- Prompt modes (`custom`/`append`) are not ported; the gateway sends the client
+  system prompt through unchanged, with fingerprint sanitisation on top.
+- Activity report and cat-travel style tasks are not ported. Check-in and
+  keep-alive cover account survival and credit accrual.
+- Per-account egress routes: transport hooks exist, configuration is not wired.

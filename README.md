@@ -10,9 +10,9 @@ second project.
 - `GET /healthz` — liveness, 503 when no account can serve
 - `/ui` — accounts, credits, cooldowns and sign-in, served by the same binary
 
-Status: **skeleton (phase 0)**. The account pool, config, web UI shell and the
-JavaScript task runtime exist; the upstream protocol layer is phase 1. See
-[docs/SPEC.md](docs/SPEC.md) for the milestone list and acceptance criteria.
+Status: **0.2.0**. Chat completions, the model catalogue, the account pool, the
+web UI and the JavaScript task runtime are in place. See
+[docs/SPEC.md](docs/SPEC.md) for the milestone list and known gaps.
 
 ## Quick start
 
@@ -40,7 +40,9 @@ bin/wb2api
 
 Task scripts are JavaScript executed in-process by [goja](https://github.com/dop251/goja),
 a pure-Go ECMAScript engine — no Python, no Node, no external runtime. A script
-exports `run(ctx)`; the host provides `http`, `log` and `sleep`.
+exports `run(ctx)`. Besides `http`, `log` and `sleep`, the scheduler binds
+`checkin()`, `refresh()` and `credits()` for the account being processed, so
+tokens never reach the script.
 
 ## License
 

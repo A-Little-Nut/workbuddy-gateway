@@ -9,7 +9,11 @@
   ],
   "upstream": {
     "timeout": "120s",
-    "user_agent": "WorkBuddy/1.0"
+    "header_timeout": "120s",
+    "idle_timeout": "300s",
+    "global_enabled": true,
+    "client_version": "",
+    "ua_style": ""
   },
   "pool": {
     "max_in_flight": 3,
@@ -28,7 +32,8 @@
     "session_ttl": "12h"
   },
   "tasks": {
-    "enabled": false,
+    "enabled": true,
+    "dir": "tasks",
     "hours": {
       "checkin": [9, 21],
       "keepalive": [22]

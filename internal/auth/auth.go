@@ -63,6 +63,31 @@ func (a *Account) SetAccessToken(token string) {
 	a.AccessToken = token
 }
 
+// RefreshTokenValue is a lock-protected snapshot of the refresh token.
+func (a *Account) RefreshTokenValue() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.RefreshToken
+}
+
+// ApplyRefresh writes a rotated token bundle under the lock.
+func (a *Account) ApplyRefresh(access, refresh, domain string, expiresAt int64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if access != "" {
+		a.AccessToken = access
+	}
+	if refresh != "" {
+		a.RefreshToken = refresh
+	}
+	if domain != "" {
+		a.Domain = domain
+	}
+	if expiresAt > 0 {
+		a.ExpiresAt = expiresAt
+	}
+}
+
 // Realm returns the account realm, falling back to the domain suffix and then
 // to CN so that callers never see an empty value.
 func (a *Account) Realm() string {

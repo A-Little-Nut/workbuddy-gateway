@@ -17,9 +17,11 @@ import (
 	"syscall"
 	"time"
 
+	"git.nite07.com/nite/workbuddy-gateway/internal/accountlogin"
 	"git.nite07.com/nite/workbuddy-gateway/internal/config"
 	"git.nite07.com/nite/workbuddy-gateway/internal/httpapi"
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
+	"git.nite07.com/nite/workbuddy-gateway/internal/tasks"
 	"git.nite07.com/nite/workbuddy-gateway/internal/version"
 	"git.nite07.com/nite/workbuddy-gateway/internal/webui"
 )
@@ -84,6 +86,23 @@ func serve(configPath string) error {
 		log.Printf("state: %v (starting cold)", err)
 	}
 
+	up := newUpstreamClient(cfg)
+	models := &modelStore{}
+	go refreshModels(ctx, models, p, up, 30*time.Minute)
+
+	if cfg.Tasks.Enabled {
+		sched := tasks.New(tasks.Options{
+			Dir:        cfg.Tasks.Dir,
+			AuthDir:    cfg.AuthDir,
+			Hours:      cfg.Tasks.Hours,
+			Pool:       p,
+			Upstream:   up,
+			AccountGap: 3 * time.Second,
+		})
+		go sched.Run(ctx)
+		log.Printf("tasks: enabled (%d kinds)", len(cfg.Tasks.Hours))
+	}
+
 	var ui http.Handler
 	if cfg.UI.Enabled {
 		secretPath := filepath.Join(filepath.Dir(cfg.StateFile), "ui.session.key")
@@ -93,6 +112,9 @@ func serve(configPath string) error {
 		}
 		ui, err = webui.New(webui.Options{
 			Pool:         p,
+			Upstream:     up,
+			Login:        &accountlogin.Service{Client: up},
+			AuthDir:      cfg.AuthDir,
 			PasswordHash: cfg.UI.PasswordHash,
 			SessionTTL:   cfg.SessionTTL(),
 			Secret:       secret,
@@ -105,11 +127,12 @@ func serve(configPath string) error {
 	srv := &http.Server{
 		Addr: cfg.Listen,
 		Handler: httpapi.NewRouter(httpapi.Options{
-			APIKey:   cfg.APIKey,
-			Models:   cfg.Models,
-			Pool:     p,
-			Upstream: newUpstreamClient(cfg),
-			UI:       ui,
+			APIKey:      cfg.APIKey,
+			Models:      cfg.Models,
+			ModelSource: models.get,
+			Pool:        p,
+			Upstream:    up,
+			UI:          ui,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
