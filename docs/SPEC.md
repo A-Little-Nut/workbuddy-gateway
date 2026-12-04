@@ -10,7 +10,7 @@ surface, and a JavaScript task runtime instead of Python scripts.
 | Topic | Decision |
 |---|---|
 | Governance | single admin password (`ui.password_hash`, PBKDF2-SHA256), HMAC-signed cookie, 12 h rolling |
-| Frontend | server-rendered `html/template` + htmx + daisyUI CSS, all vendored and embedded; no Node, no build step |
+| Frontend | server-rendered `templ` + Datastar (SSE), vendored Franken UI assets embedded in the binary; `templ generate` is committed, so no Node and no runtime build step |
 | Control plane | UI and CLI only. No public `/admin/*` JSON API. Actions call the pool in-process |
 | JS runtime | `github.com/dop251/goja` (pure Go, no cgo). Scripts live in `tasks/*.js` |
 | Go | 1.27.4 |
@@ -69,7 +69,7 @@ Status: M0–M4 landed. Remaining known gaps are listed under "Known gaps".
 
 - Sign-in/sign-out, CSRF, session cookies.
 - Disable/enable/revive, clear cooldown, refresh credits (single + all).
-- Account sign-in (device code) with htmx polling.
+- Account sign-in (device code) with Datastar interval polling.
 
 ### M3 — tasks — done (check-in and keep-alive; activity report pending)
 

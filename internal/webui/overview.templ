@@ -1,0 +1,96 @@
+package webui
+
+// OverviewPage is the landing view: four KPI blocks and the account status
+// table. Every number comes from the pool snapshot the handler passed in.
+templ OverviewPage(d page) {
+	@Shell(d.shellData(), overviewContent(d))
+}
+
+// overviewContent is the page body inside the shell's <main>.
+templ overviewContent(d page) {
+	<section class="page active" data-page="overview">
+		<div class="page-head">
+			<div>
+				<h1>总览</h1>
+				<p>网关健康、今日用量与账号状态</p>
+			</div>
+			<div class="page-actions">
+				<a class="uk-btn uk-btn-default uk-btn-sm" href="/ui/accounts">账号明细</a>
+			</div>
+		</div>
+
+		<div class="kpi-grid">
+			<div class="uk-card uk-card-default uk-card-body">
+				<div class="kpi-label">账号</div>
+				<div class="kpi-value" data-kpi="accounts">{ d.Overview.Total }</div>
+				<div class="kpi-sub">可用 { d.Overview.Ready } · 冷却 { d.Overview.Cooling } · 禁用 { d.Overview.Disabled }</div>
+			</div>
+			<div class="uk-card uk-card-default uk-card-body">
+				<div class="kpi-label">今日签到</div>
+				<div class="kpi-value t-dim" data-kpi="checkin">—</div>
+				<div class="kpi-sub">数据源未接入</div>
+			</div>
+			<div class="uk-card uk-card-default uk-card-body">
+				<div class="kpi-label">可用积分</div>
+				<div class="kpi-value t-ok" data-kpi="credits">{ formatCredits(d.Overview.Credits) }</div>
+				<div class="kpi-sub">全部账号余额合计</div>
+			</div>
+			<div class="uk-card uk-card-default uk-card-body">
+				<div class="kpi-label">今日请求</div>
+				<div class="kpi-value t-dim" data-kpi="requests">—</div>
+				<div class="kpi-sub">数据源未接入</div>
+			</div>
+		</div>
+
+		<div class="uk-card uk-card-default section-gap">
+			<div class="uk-card-body">
+				<div class="card-head">
+					<div class="card-title">账号状态</div>
+					<span class="uk-label">{ d.Overview.Total } 个账号</span>
+				</div>
+				if len(d.Accounts) > 0 {
+					<table class="uk-table uk-table-divider uk-table-hover uk-table-middle">
+						<thead>
+							<tr><th>账号</th><th>区域</th><th>状态</th><th class="uk-text-right">余额</th><th>冷却</th></tr>
+						</thead>
+						<tbody>
+							for _, st := range d.Accounts {
+								<tr>
+									<td>
+										<div class="cell-main">
+											if st.Nickname != "" {
+												{ st.Nickname }
+											} else {
+												{ st.UID }
+											}
+										</div>
+										<div class="cell-sub mono">{ st.UID }</div>
+									</td>
+									<td><span class="tag tag-neutral">{ realmLabel(st.Realm) }</span></td>
+									<td>
+										if st.Disabled || st.ManualDisabled {
+											<span class="tag tag-err"><span class="tag-dot"></span>禁用</span>
+										} else if st.Cooling {
+											<span class="tag tag-warn"><span class="tag-dot"></span>冷却中</span>
+										} else {
+											<span class="tag tag-ok"><span class="tag-dot"></span>可用</span>
+										}
+									</td>
+									<td class="uk-text-right mono">{ formatCredits(st.Credits) }</td>
+									<td class="cell-sub">{ formatDuration(st.CoolRemaining) }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				} else {
+					<div class="empty">
+						<div class="empty-icon">
+							<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 19.5c.9-3.6 3.8-5.5 7.5-5.5s6.6 1.9 7.5 5.5"/></svg>
+						</div>
+						<div class="t-dim">还没有账号。把凭据文件放进 auth 目录后这里会显示状态。</div>
+					</div>
+				}
+			</div>
+		</div>
+	</section>
+}

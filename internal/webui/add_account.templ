@@ -1,0 +1,39 @@
+package webui
+
+// AddAccountPage is the fallback answer to a plain browser GET of
+// /ui/accounts/new: a Datastar click gets the dialog fragment instead (see
+// addAccountForm). The wording and the form fields are the ones the old daisyUI
+// template rendered; only the shell around them changed, because that bundle is
+// gone from the binary.
+templ AddAccountPage(d page) {
+	@Shell(d.shellData(), addAccountContent(d))
+}
+
+// addAccountContent is the page body inside the shell's <main>.
+templ addAccountContent(d page) {
+	<style>
+	.fallback-form{display:flex;flex-direction:column;gap:.75rem;margin-top:1rem;max-width:22rem}
+	</style>
+	<section class="page active" data-page="add-account">
+		<div class="page-head">
+			<div>
+				<h1>Add an account</h1>
+				<p>Pick the account realm. The next page shows a link to open in the browser.</p>
+			</div>
+		</div>
+		<div class="uk-card uk-card-default uk-card-body">
+			if d.Error != "" {
+				<div class="uk-alert uk-alert-destructive"><div class="uk-alert-title">{ d.Error }</div></div>
+			}
+			<form method="post" action="/ui/accounts/new" class="fallback-form">
+				<input type="hidden" name="csrf" value={ d.CSRF }/>
+				<select class="uk-select uk-form-small" name="realm" aria-label="Account realm">
+					<option value="cn">CN — codebuddy.cn</option>
+					<option value="global">Global — workbuddy.ai</option>
+				</select>
+				<button class="uk-btn uk-btn-primary" type="submit">Start sign-in</button>
+				<a class="uk-btn uk-btn-ghost uk-btn-sm" href="/ui">Cancel</a>
+			</form>
+		</div>
+	</section>
+}

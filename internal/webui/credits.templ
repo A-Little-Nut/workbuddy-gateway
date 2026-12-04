@@ -1,0 +1,138 @@
+package webui
+
+// CreditsPage is the credits view. The ledger is inferred: samples give the
+// balance at each poll, and the difference between neighbouring samples is a
+// movement. Check-in runs explain the positive gaps they line up with. The page
+// says this out loud and never presents the numbers as an upstream statement.
+templ CreditsPage(d page) {
+	@Shell(d.shellData(), creditsContent(d))
+}
+
+// creditsContent is the page body inside the shell's <main>.
+templ creditsContent(d page) {
+	<section class="page active" data-page="credits">
+		<div class="page-head">
+			<div>
+				<h1>积分</h1>
+				<p>余额采样与收支流水 · 按余额采样推算，非上游账单</p>
+			</div>
+			<div class="page-actions">
+				<select class="uk-select uk-form-small" style="width:12rem" aria-label="按账号筛选" data-on-change="@get('/ui/credits?account=' + encodeURIComponent(evt.target.value))">
+					<option value="" if d.AccountFilter == "" {
+						selected
+					}>全部账号</option>
+					for _, opt := range d.AccountOptions {
+						<option value={ opt.UID } if opt.UID == d.AccountFilter {
+							selected
+						}>{ opt.Label }</option>
+					}
+				</select>
+			</div>
+		</div>
+
+		<div class="kpi-grid kpi-grid-3">
+			<div class="uk-card uk-card-default uk-card-body">
+				<div class="kpi-label">总余额</div>
+				<div class="kpi-value num">{ formatAmount(d.Credit.Total) }</div>
+				<div class="kpi-sub">{ d.Credit.Accounts } 个账号 · 来自账号池</div>
+			</div>
+			<div class="uk-card uk-card-default uk-card-body">
+				<div class="kpi-label">今日收入</div>
+				<div class="kpi-value t-ok num">+{ formatAmount(d.Credit.Income) }</div>
+				<div class="kpi-sub">今日签到 { d.Credit.Checkins } 次 · 按采样差值</div>
+			</div>
+			<div class="uk-card uk-card-default uk-card-body">
+				<div class="kpi-label">今日支出</div>
+				<div class="kpi-value t-err num">-{ formatAmount(d.Credit.Expense) }</div>
+				<div class="kpi-sub">按采样差值推算</div>
+			</div>
+		</div>
+
+		<div class="uk-card uk-card-default section-gap">
+			@CreditsLedger(d)
+		</div>
+	</section>
+}
+
+// CreditsLedger is the ledger fragment. The whole #credits-ledger block is
+// replaced by the account filter's Datastar GET, which keeps the KPI strip
+// untouched.
+templ CreditsLedger(d page) {
+	<div id="credits-ledger">
+		<div class="uk-card-body" style="padding-bottom:.6rem">
+			<div class="card-head" style="margin-bottom:.35rem">
+				<div class="card-title">流水</div>
+				<span class="uk-badge uk-badge-secondary">
+					if d.AccountFilter != "" {
+						{ d.AccountLabel }
+					} else {
+						全部账号
+					}
+				</span>
+			</div>
+			<p class="cell-sub">按余额采样推算，非上游账单。相邻采样余额的差记一条；与签到记录对得上的正差标为「签到」。</p>
+		</div>
+		if d.LedgerEmpty != "" {
+			<div class="empty">
+				<div class="empty-icon">
+					<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v10M15.5 9.2h-5a2.2 2.2 0 0 0 0 4.4h3a2.2 2.2 0 0 1 0 4.4h-5"/></svg>
+				</div>
+				<div class="card-title">{ d.LedgerEmpty }</div>
+				<p class="t-dim">{ d.LedgerDetail }</p>
+			</div>
+		} else {
+			<div style="overflow-x:auto">
+				<table class="uk-table uk-table-divider uk-table-hover uk-table-middle">
+					<thead>
+						<tr><th>时间</th><th>账号</th><th>类型</th><th class="uk-text-right">变动</th><th class="uk-text-right">余额</th></tr>
+					</thead>
+					<tbody>
+						for _, entry := range d.Ledger {
+							<tr>
+								<td class="mono nowrap">{ entry.At.Format("01-02 15:04") }</td>
+								<td><div class="cell-main">{ entry.Name }</div><div class="cell-sub mono">{ entry.Account }</div></td>
+								<td>
+									if entry.Kind == ledgerKindCheckin {
+										<span class="tag tag-ok">签到</span>
+									} else if entry.Kind == ledgerKindSpend {
+										<span class="tag tag-err">消耗</span>
+									} else {
+										<span class="tag tag-neutral">入账</span>
+									}
+								</td>
+								<td class={ "uk-text-right num", templ.KV("t-ok", entry.Delta > 0), templ.KV("t-err", entry.Delta <= 0) }>
+									if entry.Delta > 0 {
+										+{ formatAmount(entry.Delta) }
+									} else {
+										{ formatAmount(entry.Delta) }
+									}
+								</td>
+								<td class="uk-text-right num">
+									if entry.HasBalance {
+										{ formatAmount(entry.Balance) }
+									} else {
+										—
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			<div class="card-foot-line">
+				<span>显示 <b class="num">{ len(d.Ledger) }</b> 条流水
+					if d.LedgerTotal > len(d.Ledger) {
+						· 全部账号共 <b class="num">{ d.LedgerTotal }</b> 条
+					}
+				</span>
+				<span>今日净额 <b class="num">
+					if d.Credit.Net > 0 {
+						+{ formatAmount(d.Credit.Net) }
+					} else {
+						{ formatAmount(d.Credit.Net) }
+					}
+				</b> · 按采样差值推算</span>
+			</div>
+		}
+	</div>
+}

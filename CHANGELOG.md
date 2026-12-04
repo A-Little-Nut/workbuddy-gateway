@@ -68,7 +68,7 @@
 - Model catalogue fetched from upstream per realm and refreshed every 30
   minutes; `/v1/models` reports context length and max output.
 - Web UI actions: credits refresh, disable/enable, clear cooldown, and account
-  sign-in by device code with htmx polling.
+  sign-in by device code with Datastar interval polling.
 - JavaScript task runtime host calls (`checkin`, `refresh`, `credits`) and a
   jittered scheduler; `tasks/checkin.js` and `tasks/keepalive.js`.
 - Dockerfile and Gitea CI.

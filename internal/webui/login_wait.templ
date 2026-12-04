@@ -1,0 +1,56 @@
+package webui
+
+// LoginWaitPage is the fallback answer to a plain browser GET of
+// /ui/accounts/new/{state}: the operator opened the authorisation link in a
+// separate tab and this page waits for the result. It is the templ replacement
+// of the old daisyUI login_wait.html and keeps its wording.
+templ LoginWaitPage(d page) {
+	@Shell(d.shellData(), loginWaitContent(d))
+}
+
+// loginWaitContent is the page body inside the shell's <main>.
+templ loginWaitContent(d page) {
+	<style>
+	.wait-card{max-width:44rem}
+	.wait-link{display:block;margin:.85rem 0;word-break:break-all;font-family:var(--mono);font-size:.78rem;color:hsl(var(--foreground))}
+	.wait-foot{margin-top:1rem}
+	</style>
+	<section class="page active" data-page="login-wait">
+		<div class="page-head">
+			<div>
+				<h1>Finish signing in</h1>
+				<p>Open this link in a browser and approve the sign-in:</p>
+			</div>
+		</div>
+		<div class="uk-card uk-card-default uk-card-body wait-card">
+			<a class="wait-link" href={ safeHref(d.AuthURL) } target="_blank" rel="noreferrer">{ d.AuthURL }</a>
+			@LoginStatus(d)
+			<a class="uk-btn uk-btn-ghost uk-btn-sm wait-foot" href="/ui">Back to accounts</a>
+		</div>
+	</section>
+}
+
+// LoginStatus is the polling fragment: the status endpoint renders it for a
+// non-Datastar caller and Datastar patches it into #add-login-status for the
+// add-account dialog. The waiting state carries the 2s poll so the replacement
+// fragment keeps polling until the sign-in lands or fails; the two texts are the
+// ones the old login_status template used for the first paint and for a poll.
+templ LoginStatus(d page) {
+	if d.Added {
+		<div id="add-login-status" class="acct-status">
+			<div class="uk-alert"><div class="uk-alert-title">Account { d.UID } added. It joins the pool within a few seconds.</div></div>
+		</div>
+	} else if d.Error != "" {
+		<div id="add-login-status" class="acct-status">
+			<div class="uk-alert uk-alert-destructive"><div class="uk-alert-title">{ d.Error }</div></div>
+		</div>
+	} else {
+		<div id="add-login-status" class="acct-status" data-on-interval__duration.2s={ "@get('" + d.statusPollURL() + "')" }>
+			if d.Waiting {
+				<span class="cell-sub">waiting for the browser…</span>
+			} else {
+				<span class="cell-sub">waiting…</span>
+			}
+		</div>
+	}
+}

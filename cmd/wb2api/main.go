@@ -22,6 +22,7 @@ import (
 	"git.nite07.com/nite/workbuddy-gateway/internal/config"
 	"git.nite07.com/nite/workbuddy-gateway/internal/httpapi"
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
+	"git.nite07.com/nite/workbuddy-gateway/internal/store"
 	"git.nite07.com/nite/workbuddy-gateway/internal/tasks"
 	"git.nite07.com/nite/workbuddy-gateway/internal/version"
 	"git.nite07.com/nite/workbuddy-gateway/internal/webui"
@@ -106,27 +107,38 @@ func serve(configPath string) error {
 	models := &modelStore{}
 	go refreshModels(ctx, models, p, up, 30*time.Minute)
 
+	var sched *tasks.Scheduler
+	var dataStore *store.Store
+	if cfg.Tasks.Enabled || cfg.UI.Enabled {
+		dataStore, err = store.Open(filepath.Join(filepath.Dir(cfg.StateFile), "data"))
+		if err != nil {
+			return fmt.Errorf("open store: %w", err)
+		}
+	}
+
 	if cfg.Tasks.Enabled {
-		sched := tasks.New(tasks.Options{
+		sched = tasks.New(tasks.Options{
 			Dir:        cfg.Tasks.Dir,
 			AuthDir:    cfg.AuthDir,
 			Hours:      cfg.Tasks.Hours,
 			Pool:       p,
 			Upstream:   up,
 			AccountGap: 3 * time.Second,
+			Store:      dataStore,
 		})
 		go sched.Run(ctx)
 		log.Printf("tasks: enabled (%d kinds)", len(cfg.Tasks.Hours))
 	}
 
 	var ui http.Handler
+	var uiServer *webui.Server
 	if cfg.UI.Enabled {
 		secretPath := filepath.Join(filepath.Dir(cfg.StateFile), "ui.session.key")
 		secret, err := webui.LoadOrCreateSecret(secretPath)
 		if err != nil {
 			return fmt.Errorf("session secret: %w", err)
 		}
-		ui, err = webui.New(webui.Options{
+		uiServer, err = webui.New(webui.Options{
 			Pool:         p,
 			Upstream:     up,
 			Login:        &accountlogin.Service{Client: up},
@@ -134,10 +146,15 @@ func serve(configPath string) error {
 			PasswordHash: cfg.UI.PasswordHash,
 			SessionTTL:   cfg.SessionTTL(),
 			Secret:       secret,
+			Store:        dataStore,
+			Tasks:        sched,
+			Config:       cfg,
+			ConfigPath:   configPath,
 		})
 		if err != nil {
 			return fmt.Errorf("web ui: %w", err)
 		}
+		ui = uiServer
 	}
 
 	srv := &http.Server{
@@ -196,6 +213,9 @@ func serve(configPath string) error {
 	_ = srv.Shutdown(shutdownCtx)
 	if err := p.SaveState(cfg.StateFile); err != nil {
 		log.Printf("save state on exit: %v", err)
+	}
+	if uiServer != nil {
+		uiServer.Close()
 	}
 	return nil
 }

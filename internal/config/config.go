@@ -2,10 +2,12 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -160,6 +162,107 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("parse config: %w", err)
 	}
 	return cfg, cfg.Validate()
+}
+
+// Save is the write counterpart of Load. It validates cfg first — a rejected
+// configuration never reaches disk — then writes every key in struct order
+// using the indentation the existing file already uses.
+//
+// The write is atomic: the document goes to a temp file in the same directory,
+// is fsynced, and is only then renamed over path. A crash or a full disk in
+// the middle therefore cannot leave a truncated config.json behind, and the
+// file is always mode 0600 because it may hold the API key and the password
+// hash.
+func Save(path string, cfg Config) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	raw, err := marshal(path, cfg)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, raw)
+}
+
+// marshal encodes cfg with the indentation of the file it will replace, so a
+// hand-formatted config keeps its style. The trailing newline that
+// json.Encoder adds is kept: a text file should end with one.
+func marshal(path string, cfg Config) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetIndent("", indentOf(path))
+	// The API key and the base URLs may contain characters JSON would escape
+	// as \u003c and friends; that is valid JSON but unreadable for an operator
+	// who opens the file to check a URL.
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(cfg); err != nil {
+		return nil, fmt.Errorf("encode config: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
+// indentOf reports the indentation of the existing file. One level of
+// leading whitespace on the first indented line is the whole heuristic: any
+// deeper guess would need a parser for a file that is about to be replaced.
+// A missing, empty or single-line file gets the two spaces used by
+// config.example.json.
+func indentOf(path string) string {
+	const fallback = "  "
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fallback
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimLeft(line, " \t")
+		if trimmed == "" || len(trimmed) == len(line) {
+			continue
+		}
+		return line[:len(line)-len(trimmed)]
+	}
+	return fallback
+}
+
+// writeAtomic writes raw to path through a temp file in the same directory.
+// os.CreateTemp already uses 0600; the explicit Chmod keeps that guarantee if
+// the standard library ever changes. On any error the temp file is removed,
+// so a failed save leaves neither a partial config nor a stray temp file.
+func writeAtomic(path string, raw []byte) (err error) {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp config: %w", err)
+	}
+	name := tmp.Name()
+	defer func() {
+		if err == nil {
+			return
+		}
+		_ = tmp.Close()
+		_ = os.Remove(name)
+	}()
+	if err = tmp.Chmod(0o600); err != nil {
+		return fmt.Errorf("chmod temp config: %w", err)
+	}
+	if _, err = tmp.Write(raw); err != nil {
+		return fmt.Errorf("write temp config: %w", err)
+	}
+	if err = tmp.Sync(); err != nil {
+		return fmt.Errorf("sync temp config: %w", err)
+	}
+	if err = tmp.Close(); err != nil {
+		return fmt.Errorf("close temp config: %w", err)
+	}
+	if err = os.Rename(name, path); err != nil {
+		return fmt.Errorf("replace config: %w", err)
+	}
+	// Persist the rename itself. Not every filesystem supports fsync on a
+	// directory, so a failure here is not worth failing the save over: the
+	// document is already in place.
+	if d, derr := os.Open(dir); derr == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	return nil
 }
 
 // Validate checks required fields and pre-parses every duration so that a typo

@@ -1,11 +1,11 @@
-// Package webui serves the built-in admin interface: server-rendered pages,
-// htmx for partial updates, vendored CSS. It is part of the gateway binary, not
-// a separate project, and it calls the pool in-process instead of going through
-// an HTTP admin API.
+// Package webui serves the built-in admin interface: templ components rendered
+// server-side, Datastar for partial updates, vendored assets. It is part of the
+// gateway binary, not a separate project, and it calls the pool in-process
+// instead of going through an HTTP admin API.
 package webui
 
 import (
-	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -13,7 +13,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"html/template"
 	"io/fs"
 	"log"
 	"net"
@@ -23,23 +22,50 @@ import (
 	"sync"
 	"time"
 
+	"github.com/a-h/templ"
+
 	"git.nite07.com/nite/workbuddy-gateway/internal/accountlogin"
+	"git.nite07.com/nite/workbuddy-gateway/internal/auth"
 	"git.nite07.com/nite/workbuddy-gateway/internal/config"
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
+	"git.nite07.com/nite/workbuddy-gateway/internal/store"
+	"git.nite07.com/nite/workbuddy-gateway/internal/tasks"
 	"git.nite07.com/nite/workbuddy-gateway/internal/upstream"
+	"git.nite07.com/nite/workbuddy-gateway/internal/version"
 )
 
-//go:embed templates/*.html
-var templateFS embed.FS
-
-//go:embed assets
+//go:embed assets/franken
 var assetFS embed.FS
+
+// datastarJS is the Datastar client, the only file served under /ui/static.
+// It is vendored as a single ES module, so a byte slice is all the handler
+// needs and no directory is exposed.
+//
+//go:embed assets/datastar.js
+var datastarJS []byte
 
 // Options configures the UI server.
 type Options struct {
 	Pool *pool.Pool
 	// Upstream is used for the credits refresh action.
 	Upstream *upstream.Client
+	// Store persists credit samples and task runs for the credits page. When it
+	// and Upstream are both set the server also samples balances on a timer;
+	// without it the credits page renders an explicit empty state.
+	Store *store.Store
+	// SampleInterval overrides the five-minute sampling cadence. Tests set it;
+	// production leaves it zero.
+	SampleInterval time.Duration
+	// Tasks executes one task kind on demand for the tasks page and supplies
+	// the configured hours. Nil means the page renders the wiring gap and
+	// refuses to start a run, which is what a UI-only deployment looks like.
+	Tasks *tasks.Scheduler
+	// Config is the configuration currently in effect; the settings page
+	// renders it, and a successful save replaces this copy. ConfigPath is the
+	// config.json that save writes back to; an empty path means the server was
+	// not told where the file is, and a save reports that instead of guessing.
+	Config     config.Config
+	ConfigPath string
 	// Login drives the device-code sign-in.
 	Login *accountlogin.Service
 	// AuthDir is where a completed sign-in writes its credential file.
@@ -54,20 +80,34 @@ type Options struct {
 
 // Server is the admin UI.
 type Server struct {
-	opts   Options
-	tmpl   *template.Template
-	mux    *http.ServeMux
-	now    func() time.Time
-	assets http.Handler
-	logins *sync.Map
+	opts    Options
+	mux     *http.ServeMux
+	now     func() time.Time
+	franken http.Handler
+	logins  *sync.Map
+
+	// models is the 60-second matrix cache shared by the model page and its
+	// availability dialog.
+	models modelCache
+	// sampleCancel/sampleDone own the balance-sampling goroutine.
+	sampleMu     sync.Mutex
+	sampleCancel context.CancelFunc
+	sampleDone   chan struct{}
+
+	// cfgMu guards opts.Config, which a successful settings save replaces
+	// while other requests read it.
+	cfgMu sync.RWMutex
 
 	signinMu    sync.Mutex
 	signinFails map[string]*signinFail
 }
 
-const cookieName = "wb2api_session"
+const (
+	cookieName  = "wb2api_session"
+	themeCookie = "wb2api_theme"
+)
 
-// New parses templates and builds the router.
+// New builds the router.
 func New(opts Options) (*Server, error) {
 	if opts.Pool == nil {
 		return nil, errors.New("webui: pool is required")
@@ -81,37 +121,58 @@ func New(opts Options) (*Server, error) {
 	if opts.SessionTTL <= 0 {
 		opts.SessionTTL = 12 * time.Hour
 	}
-	tmpl, err := template.New("").Funcs(template.FuncMap{
-		"credits":     formatCredits,
-		"cool":        formatDuration,
-		"statusClass": statusClass,
-		"statusLabel": statusLabel,
-	}).ParseFS(templateFS, "templates/*.html")
-	if err != nil {
-		return nil, err
-	}
-	sub, err := fs.Sub(assetFS, "assets")
+	frankenFS, err := fs.Sub(assetFS, "assets/franken")
 	if err != nil {
 		return nil, err
 	}
 	s := &Server{
-		opts:   opts,
-		tmpl:   tmpl,
-		mux:    http.NewServeMux(),
-		now:    opts.Now,
-		assets: http.StripPrefix("/ui/static/", http.FileServerFS(sub)),
+		opts: opts,
+		mux:  http.NewServeMux(),
+		now:  opts.Now,
+		// Pending sign-ins are keyed by upstream state; the map must exist
+		// before the first sign-in starts (a nil sync.Map panics on Store).
+		logins: &sync.Map{},
+		franken: http.StripPrefix("/ui/assets/franken/",
+			http.FileServerFS(frankenFS)),
 	}
 	s.routes()
+	s.startSampler()
 	return s, nil
 }
 
 func (s *Server) routes() {
-	s.mux.Handle("GET /ui/static/", s.assets)
-	s.mux.HandleFunc("GET /ui/signin", s.signinForm)
-	s.mux.HandleFunc("POST /ui/signin", s.signinSubmit)
-	s.mux.HandleFunc("POST /ui/signout", s.requireSession(s.signout))
-	s.mux.HandleFunc("GET /ui", s.requireSession(s.accounts))
-	s.mux.HandleFunc("GET /ui/accounts", s.requireSession(s.accounts))
+	// Vendored assets: the Franken UI bundle the shell uses, and the Datastar
+	// client the pages script against. Nothing else lives under /ui/static.
+	s.mux.Handle("GET /ui/assets/franken/", s.franken)
+	s.mux.HandleFunc("GET /ui/static/datastar.js", serveDatastar)
+
+	// Login and session.
+	s.mux.HandleFunc("GET /ui/login", s.loginForm)
+	s.mux.HandleFunc("POST /ui/login", s.loginSubmit)
+	s.mux.HandleFunc("POST /ui/logout", s.requireSession(s.logout))
+	// Old paths stay as aliases so existing bookmarks and forms keep working.
+	s.mux.HandleFunc("GET /ui/signin", s.legacySignin)
+	s.mux.HandleFunc("POST /ui/signin", s.loginSubmit)
+	s.mux.HandleFunc("POST /ui/signout", s.requireSession(s.logout))
+
+	// Views. /ui/ is a redirect only; every other path under it is one of the
+	// six known views or a 404.
+	s.mux.HandleFunc("GET /ui/", s.root)
+	s.mux.HandleFunc("GET /ui/{view}", s.requireSession(s.viewPage))
+	// Model availability dialog: a Datastar GET that patches the modal body.
+	s.mux.HandleFunc("GET /ui/models/avail", s.requireSession(s.modelAvail))
+	// Tasks: run one kind now, and the (read-only) execution-settings dialog.
+	s.mux.HandleFunc("POST /ui/tasks/{key}/run", s.requireSession(s.taskRun))
+	s.mux.HandleFunc("GET /ui/tasks/{key}/config", s.requireSession(s.taskConfig))
+	s.mux.HandleFunc("POST /ui/tasks/{key}/config", s.requireSession(s.taskConfigSave))
+	// Settings: save the whole form back to config.json, restore the form to
+	// the defaults without writing, and the read-only default prompt dialog.
+	s.mux.HandleFunc("POST /ui/settings", s.requireSession(s.settingsSave))
+	s.mux.HandleFunc("POST /ui/settings/reset", s.requireSession(s.settingsReset))
+	s.mux.HandleFunc("GET /ui/settings/prompt", s.requireSession(s.settingsPrompt))
+
+	// Account actions. The accounts page posts them through Datastar; a plain
+	// form post still gets a redirect.
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/disable", s.requireSession(s.disable))
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/enable", s.requireSession(s.enable))
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/cooldown/clear", s.requireSession(s.clearCooldown))
@@ -191,7 +252,7 @@ func (s *Server) currentSession(r *http.Request) (session, bool) {
 func (s *Server) requireSession(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.currentSession(r); !ok {
-			http.Redirect(w, r, "/ui/signin", http.StatusSeeOther)
+			http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
 			return
 		}
 		next(w, r)
@@ -200,11 +261,61 @@ func (s *Server) requireSession(next http.HandlerFunc) http.HandlerFunc {
 
 // ---- handlers ---------------------------------------------------------
 
+// view describes one page of the admin shell.
+type view struct {
+	title string
+	// build renders the page body inside the shell. Settings is the one view
+	// without a builder: it renders its own document from the configuration in
+	// effect and returns before the builder is reached.
+	build func(page) templ.Component
+}
+
+// views is the closed set behind /ui/{view}; anything else is a 404.
+var views = map[string]view{
+	"overview": {title: "总览", build: OverviewPage},
+	"accounts": {title: "账号", build: AccountsPage},
+	"models":   {title: "模型", build: ModelsPage},
+	"tasks":    {title: "任务", build: TasksPage},
+	"credits":  {title: "积分", build: CreditsPage},
+	// Settings renders its own document from the configuration in effect, so it
+	// carries no builder: viewPage dispatches it to SettingsPageView directly.
+	"settings": {title: "设置"},
+}
+
+// overviewStats is what the overview page can honestly show today. Check-in
+// and request counts have no data source yet and are rendered as an em dash.
+type overviewStats struct {
+	Total    int
+	Ready    int
+	Cooling  int
+	Disabled int
+	Credits  int64
+}
+
+func overviewOf(accounts []pool.Status) overviewStats {
+	st := overviewStats{Total: len(accounts)}
+	for _, a := range accounts {
+		switch {
+		case a.Disabled || a.ManualDisabled:
+			st.Disabled++
+		case a.Cooling:
+			st.Cooling++
+		default:
+			st.Ready++
+		}
+		st.Credits += a.Credits
+	}
+	return st
+}
+
 type page struct {
 	Title    string
+	View     string
+	Dark     bool
 	CSRF     string
 	Error    string
 	Version  string
+	Overview overviewStats
 	Counts   pool.Counts
 	Accounts []pool.Status
 	Waiting  bool
@@ -212,28 +323,153 @@ type page struct {
 	UID      string
 	AuthURL  string
 	State    string
+	// Realm preselects the region picker in the add-account dialog.
+	Realm string
+
+	// Models page: rows plus the empty state that replaces them.
+	ModelRows     []modelRow
+	ModelAccounts int
+	ModelNotice   string
+	ModelDetail   string
+	ModelWarnings []string
+	// Model/ModelRow/ModelError feed the availability dialog fragment.
+	Model      string
+	ModelRow   modelRow
+	ModelError string
+
+	// Credits page.
+	Credit         creditSummary
+	Ledger         []ledgerEntry
+	LedgerTotal    int
+	LedgerEmpty    string
+	LedgerDetail   string
+	AccountFilter  string
+	AccountLabel   string
+	AccountOptions []accountOption
+
+	// Tasks page: cards, the two record tables and the settings dialog.
+	TaskCards         []taskCard
+	TaskRuns          []taskRunRow
+	TaskRunEmpty      string
+	TaskRunDetail     string
+	TaskCheckins      []taskRunRow
+	TaskCheckinEmpty  string
+	TaskCheckinDetail string
+	TaskNotice        string
+	TaskStagger       string
+	TaskConfig        taskConfigView
 }
 
-func (s *Server) render(w http.ResponseWriter, name string, data page) {
-	var buf bytes.Buffer
-	if err := s.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
-		log.Printf("ERR: [ui] template %s: %v", name, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
+// pageData fills the fields every page of the shell needs.
+func (s *Server) pageData(r *http.Request, title string) page {
+	sess, _ := s.currentSession(r)
+	return page{
+		Title:   title,
+		CSRF:    sess.csrf,
+		Dark:    s.darkTheme(r),
+		Version: version.Version,
 	}
+}
+
+// shellData projects the fields every page shares onto the templ shell.
+func (d page) shellData() ShellData {
+	return ShellData{
+		Title:   d.Title,
+		View:    d.View,
+		Dark:    d.Dark,
+		CSRF:    d.CSRF,
+		Version: d.Version,
+	}
+}
+
+// renderPage writes one templ page as a whole document.
+func renderPage(w http.ResponseWriter, r *http.Request, c templ.Component) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = buf.WriteTo(w)
+	renderComponent(w, r, c)
 }
 
-func (s *Server) signinForm(w http.ResponseWriter, r *http.Request) {
+// serveDatastar answers the one static file the pages load. The route is exact,
+// so /ui/static keeps no directory listing and no other asset is reachable.
+func serveDatastar(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	_, _ = w.Write(datastarJS)
+}
+
+// darkTheme reports the stored theme choice. No cookie means "follow the
+// system", which the shell resolves with a script before the first paint.
+func (s *Server) darkTheme(r *http.Request) bool {
+	c, err := r.Cookie(themeCookie)
+	return err == nil && c.Value == "dark"
+}
+
+// root is /ui/ itself: a redirect to the landing page, never a rendered page.
+func (s *Server) root(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.currentSession(r); ok {
-		http.Redirect(w, r, "/ui", http.StatusSeeOther)
+		http.Redirect(w, r, "/ui/overview", http.StatusSeeOther)
 		return
 	}
-	s.render(w, "signin", page{Title: "Sign in"})
+	http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
 }
 
-func (s *Server) signinSubmit(w http.ResponseWriter, r *http.Request) {
+func (s *Server) viewPage(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("view")
+	v, ok := views[name]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	data := s.pageData(r, v.title)
+	data.View = name
+	switch name {
+	case "overview", "accounts":
+		accounts := s.opts.Pool.Snapshot()
+		data.Accounts = accounts
+		data.Overview = overviewOf(accounts)
+		data.Counts = s.opts.Pool.Counts()
+		data.Realm = auth.RealmCN
+	case "models":
+		s.fillModels(r.Context(), &data)
+	case "credits":
+		account := strings.TrimSpace(r.URL.Query().Get("account"))
+		s.fillCredits(&data, account)
+		if wantsDatastar(r) {
+			s.patchCredits(w, data)
+			return
+		}
+	case "tasks":
+		s.fillTasks(&data)
+	case "settings":
+		// Settings renders the whole document itself, from the configuration in
+		// effect, so it returns before the builder below is reached.
+		s.renderSettingsPage(w, r, s.configNow(), "", "")
+		return
+	}
+	if v.build != nil {
+		renderPage(w, r, v.build(data))
+		return
+	}
+	// Unreachable while every view except settings carries a builder, but a
+	// view added without one is a wiring bug, not a page.
+	http.NotFound(w, r)
+}
+
+func (s *Server) loginForm(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.currentSession(r); ok {
+		http.Redirect(w, r, "/ui/overview", http.StatusSeeOther)
+		return
+	}
+	data := s.pageData(r, "登录")
+	data.View = "login"
+	renderPage(w, r, LoginPage(data))
+}
+
+// legacySignin keeps the old GET path working; the page itself is /ui/login.
+func (s *Server) legacySignin(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
+}
+
+func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
@@ -249,12 +485,12 @@ func (s *Server) signinSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	if !config.VerifyPassword(s.opts.PasswordHash, r.PostFormValue("password")) {
 		s.noteSigninFailure(ip)
+		data := s.pageData(r, "登录")
+		data.View = "login"
+		data.Error = "密码错误。"
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
-		var buf bytes.Buffer
-		if err := s.tmpl.ExecuteTemplate(&buf, "signin", page{Title: "Sign in", Error: "Wrong password."}); err == nil {
-			_, _ = buf.WriteTo(w)
-		}
+		renderComponent(w, r, LoginPage(data))
 		return
 	}
 	value, sess := s.newSession()
@@ -267,26 +503,16 @@ func (s *Server) signinSubmit(w http.ResponseWriter, r *http.Request) {
 		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
 		SameSite: http.SameSiteLaxMode,
 	})
-	http.Redirect(w, r, "/ui", http.StatusSeeOther)
+	http.Redirect(w, r, "/ui/overview", http.StatusSeeOther)
 }
 
-func (s *Server) signout(w http.ResponseWriter, r *http.Request) {
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if !s.checkCSRF(r) {
 		http.Error(w, "bad csrf token", http.StatusForbidden)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1})
-	http.Redirect(w, r, "/ui/signin", http.StatusSeeOther)
-}
-
-func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
-	sess, _ := s.currentSession(r)
-	s.render(w, "accounts", page{
-		Title:    "Accounts",
-		CSRF:     sess.csrf,
-		Counts:   s.opts.Pool.Counts(),
-		Accounts: s.opts.Pool.Snapshot(),
-	})
+	http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
 }
 
 func (s *Server) disable(w http.ResponseWriter, r *http.Request) { s.accountAction(w, r, "disable") }
@@ -301,28 +527,69 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request, action st
 		return
 	}
 	uid := r.PathValue("uid")
-	if uid == "" {
-		http.Error(w, "missing uid", http.StatusBadRequest)
+	status, ok := s.accountStatus(uid)
+	if !ok {
+		// The pool treats an unknown uid as a no-op; the UI must not pretend an
+		// action happened for a row that never existed.
+		http.NotFound(w, r)
 		return
 	}
+	notice := ""
 	switch action {
 	case "disable":
 		s.opts.Pool.Disable(uid, true, "disabled from the web UI")
 	case "enable":
 		s.opts.Pool.Enable(uid)
 	case "cooldown/clear":
-		s.opts.Pool.ClearCooldown(uid)
+		if status.Cooling {
+			s.opts.Pool.ClearCooldown(uid)
+		} else {
+			notice = "这个账号当前没有冷却。"
+		}
 	}
-	if r.Header.Get("HX-Request") == "true" {
-		sess, _ := s.currentSession(r)
-		s.render(w, "accounts_table", page{
-			CSRF:     sess.csrf,
-			Counts:   s.opts.Pool.Counts(),
-			Accounts: s.opts.Pool.Snapshot(),
-		})
+	if wantsDatastar(r) {
+		s.patchAccounts(w, r, notice)
 		return
 	}
-	http.Redirect(w, r, "/ui", http.StatusSeeOther)
+	http.Redirect(w, r, "/ui/accounts", http.StatusSeeOther)
+}
+
+// accountStatus returns the snapshot row for one account.
+func (s *Server) accountStatus(uid string) (pool.Status, bool) {
+	for _, st := range s.opts.Pool.Snapshot() {
+		if st.UID == uid {
+			return st, true
+		}
+	}
+	return pool.Status{}, false
+}
+
+// patchAccounts answers an action with the table and the alert slot as two
+// fragment patches. The alert is patched on every response so a later success
+// clears the message left by an earlier failure.
+func (s *Server) patchAccounts(w http.ResponseWriter, r *http.Request, notice string) {
+	sess, _ := s.currentSession(r)
+	data := page{
+		CSRF:     sess.csrf,
+		Counts:   s.opts.Pool.Counts(),
+		Accounts: s.opts.Pool.Snapshot(),
+		Error:    notice,
+	}
+	alert, err := fragment(AccountsAlert(data))
+	if err != nil {
+		log.Printf("ERR: [ui] render AccountsAlert: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	table, err := fragment(AccountsTable(data))
+	if err != nil {
+		log.Printf("ERR: [ui] render AccountsTable: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	sse := newSSE(w)
+	sse.mergeFragments("#accounts-alert", "outer", alert)
+	sse.mergeFragments("#accounts-table", "outer", table)
 }
 
 func (s *Server) checkCSRF(r *http.Request) bool {
@@ -330,7 +597,15 @@ func (s *Server) checkCSRF(r *http.Request) bool {
 	if !ok {
 		return false
 	}
-	if err := r.ParseForm(); err != nil {
+	// Datastar posts its actions as multipart FormData. ParseForm leaves a
+	// multipart body unread on purpose (the standard library only fills the
+	// values through ParseMultipartForm), so without this branch every action
+	// would come back 403. Plain HTML forms stay on the urlencoded path.
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			return false
+		}
+	} else if err := r.ParseForm(); err != nil {
 		return false
 	}
 	return hmac.Equal([]byte(sess.csrf), []byte(r.PostFormValue("csrf")))
@@ -359,28 +634,135 @@ func formatDuration(d time.Duration) string {
 	return fmt.Sprintf("%dm%02ds", int(d.Minutes()), int(d.Seconds())%60)
 }
 
-func statusClass(st pool.Status) string {
+// formatCooldown renders the remaining wait in the wording the accounts table
+// uses, which is coarser than formatDuration on purpose: a row should read
+// "4 分 12 秒", not a machine timestamp.
+func formatCooldown(d time.Duration) string {
 	switch {
-	case st.Disabled || st.ManualDisabled:
-		return "badge-error"
-	case st.Cooling:
-		return "badge-warning"
+	case d <= 0:
+		return "—"
+	case d >= time.Hour:
+		return fmt.Sprintf("%d 小时 %d 分", int(d.Hours()), int(d.Minutes())%60)
+	case d >= time.Minute:
+		return fmt.Sprintf("%d 分 %d 秒", int(d.Minutes()), int(d.Seconds())%60)
 	default:
-		return "badge-success"
+		return fmt.Sprintf("%d 秒", int(d.Seconds()))
 	}
 }
 
-func statusLabel(st pool.Status) string {
-	switch {
-	case st.ManualDisabled:
-		return "disabled"
-	case st.Disabled:
-		return "disabled"
-	case st.Cooling:
-		return "cooling"
-	default:
-		return "ready"
+// formatDays prints the projected runway without a trailing ".0".
+func formatDays(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+// formatAmount groups an integer with thousands separators. Balances are
+// large enough that an ungrouped run of digits is hard to read.
+func formatAmount(v int64) string {
+	neg := v < 0
+	if neg {
+		v = -v
 	}
+	digits := strconv.FormatInt(v, 10)
+	var b strings.Builder
+	for i, r := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(r)
+	}
+	if neg {
+		return "-" + b.String()
+	}
+	return b.String()
+}
+
+// formatMultiplier prints the billing rate the catalogue returned. A missing
+// rate stays an em dash instead of becoming a made-up 1x.
+func formatMultiplier(v float64) string {
+	if v <= 0 {
+		return "—"
+	}
+	return "×" + strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+// vendorLabel turns the lowercase prefix match into a display name. An unknown
+// vendor is shown as-is rather than guessed.
+func vendorLabel(v string) string {
+	switch v {
+	case "anthropic":
+		return "Anthropic"
+	case "openai":
+		return "OpenAI"
+	case "google":
+		return "Google"
+	case "deepseek":
+		return "DeepSeek"
+	case "zhipu":
+		return "智谱"
+	case "moonshot":
+		return "Moonshot"
+	case "alibaba":
+		return "Qwen"
+	case "tencent":
+		return "腾讯混元"
+	case "baidu":
+		return "文心"
+	case "bytedance":
+		return "豆包"
+	case "mistral":
+		return "Mistral"
+	case "meta":
+		return "Meta"
+	case "xai":
+		return "xAI"
+	default:
+		return v
+	}
+}
+
+// needsRelogin reports whether an account is in a state a new sign-in can fix:
+// disabled by the operator, or disabled after the upstream kept rejecting the
+// credential. The pool records the upstream error kind as the reason.
+func needsRelogin(st pool.Status) bool {
+	if st.ManualDisabled || st.Disabled {
+		return true
+	}
+	switch st.Reason {
+	case upstream.ErrAuthRejected.String(), upstream.ErrSessionDead.String():
+		return true
+	default:
+		return false
+	}
+}
+
+// realmLabel renders the account realm for the admin UI.
+func realmLabel(realm string) string {
+	switch realm {
+	case auth.RealmCN:
+		return "国服"
+	case auth.RealmGlobal:
+		return "国际"
+	case "":
+		return "未知"
+	default:
+		return realm
+	}
+}
+
+// safeHref applies the URL filter html/template put on a dynamic href. templ
+// escapes an attribute value but does not inspect its scheme, so a credential
+// link that is not http(s), mailto, tel or relative is turned into a dead link
+// instead of staying an active script URL. The marker is the one html/template
+// emitted, so the rendered page is unchanged.
+func safeHref(raw string) string {
+	if i := strings.IndexByte(raw, ':'); i >= 0 {
+		switch raw[:i] {
+		case "mailto", "tel", "http", "https":
+			return raw
+		}
+		return "#ZgotmplZ"
+	}
+	return raw
 }
 
 type signinFail struct {

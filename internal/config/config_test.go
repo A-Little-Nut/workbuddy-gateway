@@ -1,8 +1,11 @@
 package config
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -132,5 +135,177 @@ func TestValidateCapabilityFields(t *testing.T) {
 		if err := cfg.Validate(); err == nil {
 			t.Errorf("%s: expected a validation error", name)
 		}
+	}
+}
+
+// ---- Save -------------------------------------------------------------
+
+// saveFixture is a configuration that touches every shape Save has to encode:
+// nested structs, a string slice, a map of slices, set and unset *bool.
+func saveFixture() Config {
+	cfg := Default()
+	cfg.Listen = "127.0.0.1:17866"
+	cfg.APIKey = "sk-round-trip"
+	cfg.AuthDir = "./auths"
+	cfg.StateFile = "./data/state.json"
+	cfg.Models = []string{"deepseek-v3.1", "glm-5.2"}
+	cfg.RateLimit = RateLimit{Enabled: true, PerMinute: 60}
+	cfg.Prompt = Prompt{Mode: PromptAppend, Text: "answer in Chinese"}
+	cfg.Upstream.BaseURL = "https://www.codebuddy.cn"
+	cfg.Upstream.GlobalBaseURL = "https://www.workbuddy.ai"
+	cfg.Upstream.UserAgent = "WorkBuddy/5.11.3"
+	cfg.Upstream.ClientVersion = "5.11.3"
+	cfg.Upstream.CliVersion = "2.63.2"
+	cfg.Upstream.UAStyle = "cli"
+	cfg.Upstream.DeviceToken = "device-token"
+	cfg.Upstream.PassthroughIP = true
+	sanitize, gzip := false, true
+	cfg.Upstream.Sanitize = &sanitize
+	cfg.Upstream.Gzip = &gzip
+	cfg.Pool = Pool{
+		MaxInFlight:       5,
+		MinPickGap:        "250ms",
+		SoftCooldown:      "5m",
+		SoftCooldownMax:   "1h",
+		HardCooldown:      "2h",
+		BreakerThreshold:  4,
+		BreakerCooldown:   "15m",
+		IdleWeightPerHour: 0.25,
+		IdleWeightMax:     2.5,
+		SessionAffinity:   false,
+		AffinityTTL:       "10m",
+		CreditFloor:       500,
+		ExpiryWarnDays:    3,
+	}
+	cfg.UI = UI{Enabled: true, PasswordHash: "pbkdf2-sha256$1$AA$BB", SessionTTL: "6h"}
+	cfg.Tasks = Tasks{
+		Enabled: true,
+		Dir:     "./tasks",
+		Hours:   map[string][]int{"checkin": {8, 20}, "activity": {11}, "keepalive": {}},
+	}
+	return cfg
+}
+
+// A saved document must load back into the same structure, in Config field
+// order, two-space indented and mode 0600.
+func TestSaveRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	want := saveFixture()
+	if err := Save(path, want); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("mode = %o, want 600", got)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if !strings.HasSuffix(text, "\n") {
+		t.Fatal("saved config does not end with a newline")
+	}
+	if !strings.Contains(text, "\n  \"listen\":") {
+		t.Fatalf("saved config is not two-space indented:\n%s", text)
+	}
+	// Struct order is the field order of Config, not an alphabetical map dump:
+	// an operator reads the file top-down.
+	listenAt := strings.Index(text, "\"listen\"")
+	apiKeyAt := strings.Index(text, "\"api_key\"")
+	tasksAt := strings.Index(text, "\"tasks\"")
+	if !(listenAt < apiKeyAt && apiKeyAt < tasksAt) {
+		t.Fatalf("config keys are not in struct order:\n%s", text)
+	}
+
+	got, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load after Save: %v", err)
+	}
+	if !reflect.DeepEqual(want, got) {
+		t.Fatalf("round trip changed the config:\nwant %+v\ngot  %+v", want, got)
+	}
+}
+
+// Validation runs before anything is opened, so a rejected config leaves the
+// previous file byte-for-byte intact and no temp file behind.
+func TestSaveRejectsInvalidWithoutWriting(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	original := []byte(`{"api_key":"k","listen":":7863"}`)
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := map[string]func(*Config){
+		"missing api key": func(c *Config) { c.APIKey = "" },
+		"bad duration":    func(c *Config) { c.Pool.SoftCooldown = "ten minutes" },
+		"bad prompt mode": func(c *Config) { c.Prompt.Mode = "prepend" },
+	}
+	for name, mutate := range cases {
+		cfg := saveFixture()
+		mutate(&cfg)
+		if err := Save(path, cfg); err == nil {
+			t.Fatalf("%s: Save accepted an invalid config", name)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(original, after) {
+			t.Fatalf("%s: invalid save rewrote the file:\n%s", name, after)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 || entries[0].Name() != "config.json" {
+			t.Fatalf("%s: invalid save left extra files: %v", name, entries)
+		}
+	}
+}
+
+// The temp file is an implementation detail: after a successful save the
+// directory holds the config and nothing else.
+func TestSaveLeavesNoTempFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := Save(path, saveFixture()); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "config.json" {
+		t.Fatalf("directory after save = %v, want only config.json", entries)
+	}
+}
+
+// A hand-formatted file keeps its indentation; the save must not reflow a
+// four-space config into two-space JSON.
+func TestSaveKeepsFileIndentation(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	original := "{\n    \"api_key\": \"k\"\n}\n"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Default()
+	cfg.APIKey = "k"
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "\n    \"listen\":") {
+		t.Fatalf("save did not keep the four-space indent:\n%s", raw)
 	}
 }

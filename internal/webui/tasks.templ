@@ -1,0 +1,332 @@
+package webui
+
+import "strings"
+
+// TasksPage is the task view: three cards (one per task kind), the two record
+// tables fed by store.Runs, and the execution-time card. Every mutation goes
+// through Datastar: the run button posts to /ui/tasks/{key}/run and the response
+// patches the alert, the cards and both tables in one batch. The settings dialog
+// is read-only this round because the configuration has no write path for hours
+// or jitter, and the page says that instead of faking a save.
+templ TasksPage(d page) {
+	@Shell(d.shellData(), tasksContent(d))
+}
+
+// tasksContent is the page body inside the shell's <main>.
+templ tasksContent(d page) {
+	<style>
+	.tasks-grid{display:grid;gap:1rem;grid-template-columns:repeat(3,minmax(0,1fr))}
+	.tasks-grid-2{display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr))}
+	.task-card{display:flex;flex-direction:column;gap:.45rem}
+	.task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem}
+	.task-actions{display:flex;flex:none;align-items:center;gap:.35rem}
+	.task-meta{font-size:.78rem;line-height:1.45;color:hsl(var(--muted-foreground))}
+	.tasks-alert-slot{padding:0}
+	.tasks-alert-slot:empty{display:none}
+	.tasks-alert-slot .uk-alert{margin-bottom:1rem}
+	.tasks-hint{display:flex;align-items:center;gap:.35rem;font-size:.75rem;color:hsl(var(--muted-foreground))}
+	@media (max-width:1023px){
+	  .tasks-grid,.tasks-grid-2{grid-template-columns:minmax(0,1fr)}
+	}
+	</style>
+	<section class="page active" data-page="tasks">
+		<form id="tasks-csrf" hidden><input type="hidden" name="csrf" value={ d.CSRF }/></form>
+
+		<div class="page-head">
+			<div>
+				<h1>任务</h1>
+				<p>每日签到、活跃上报、令牌保活 · 执行记录来自本地存储</p>
+			</div>
+			<div class="page-actions">
+				<span class="tasks-hint">执行时间：<code class="mono">tasks.hours</code>（只读）</span>
+			</div>
+		</div>
+
+		@TasksAlert(d)
+		@TasksCards(d)
+
+		<div class="tasks-grid-2 section-gap">
+			<div class="uk-card uk-card-default">@TasksCheckins(d)</div>
+			<div class="uk-card uk-card-default">@TasksRuns(d)</div>
+		</div>
+
+		<div class="uk-card uk-card-default uk-card-body section-gap" id="tasks-schedule">
+			<div class="card-head">
+				<div class="card-title">执行时间</div>
+				<span class="uk-badge uk-badge-secondary">本地时区</span>
+			</div>
+			<div class="tasks-grid">
+				for _, card := range d.TaskCards {
+					<div>
+						<div class="cell-main">{ card.Name }</div>
+						<div class="chips" style="margin-top:.5rem">
+							if len(card.Hours) > 0 {
+								for _, hour := range card.Hours {
+									<span class="tag tag-neutral">{ hour }</span>
+								}
+							} else {
+								<span class="t-dim">未排程</span>
+							}
+						</div>
+					</div>
+				}
+			</div>
+			<div class="task-meta" style="margin-top:1rem">抖动：{ d.TaskStagger } · 按「日期 + 任务名」派生，重启后不变。</div>
+			<div class="task-meta">执行时间来自配置文件 <code class="mono">tasks.hours</code>，界面只读；手动执行不受排程影响。</div>
+		</div>
+
+		<dialog id="task-config" class="ui-dialog" aria-labelledby="task-config-title">
+			<div class="dlg">
+				<div class="uk-modal-dialog">
+					<div class="uk-modal-header">
+						<div class="uk-modal-title" id="task-config-title">任务执行设置</div>
+						<button type="button" class="uk-btn uk-btn-ghost uk-btn-sm uk-btn-icon" aria-label="关闭" onclick="wbCloseTaskConfig()">✕</button>
+					</div>
+					<div class="uk-modal-body" id="task-config-panel">@TasksConfigBody(d)</div>
+				</div>
+			</div>
+		</dialog>
+
+		<script>
+		/* The dialog is native <dialog>; the body arrives as a Datastar patch. */
+		(function () {
+		  var dlg = document.getElementById("task-config");
+		  if (!dlg) return;
+		  window.wbShowTaskConfig = function () {
+		    if (!dlg.open) dlg.showModal();
+		    dlg.focus({ preventScroll: true });
+		  };
+		  window.wbCloseTaskConfig = function () {
+		    if (dlg.open) dlg.close();
+		  };
+		})();
+		</script>
+	</section>
+}
+
+// TasksAlert is patched on every action so a finished run replaces the previous
+// message.
+templ TasksAlert(d page) {
+	<div id="tasks-alert" class="tasks-alert-slot">
+		if d.TaskNotice != "" {
+			<div class="uk-alert" role="status"><div class="uk-alert-title">{ d.TaskNotice }</div></div>
+		}
+	</div>
+}
+
+// TasksCards is the three task cards: schedule, last run and the run/settings
+// actions.
+templ TasksCards(d page) {
+	<div id="tasks-cards" class="tasks-grid">
+		for _, card := range d.TaskCards {
+			<div class="uk-card uk-card-default uk-card-body task-card" data-task-card={ card.Key }>
+				<div class="task-head">
+					<div>
+						<div class="card-title">{ card.Name }</div>
+						<p class="task-meta" style="margin-top:.3rem">{ card.Desc }</p>
+					</div>
+					<div class="task-actions">
+						<button type="button" class="uk-btn uk-btn-default uk-btn-xs uk-btn-icon" aria-label={ "立即执行" + card.Name } if card.Wired {
+							uk-tooltip={ "title: 立即执行" + card.Name + "; pos: top" }
+							data-on-click={ "@post('/ui/tasks/" + card.Key + "/run', {contentType: 'form', selector: '#tasks-csrf'})" }
+						} else {
+							disabled
+							uk-tooltip="title: 任务执行器未接入; pos: top"
+						}>
+							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M7 4.5 19 12 7 19.5z"/></svg>
+						</button>
+						<button type="button" class="uk-btn uk-btn-default uk-btn-xs uk-btn-icon" aria-label={ "查看" + card.Name + "的设置" } uk-tooltip="title: 执行设置; pos: top" data-on-click={ "@get('/ui/tasks/" + card.Key + "/config')" }>
+							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6 18 18M18 6l-1.4 1.4M7.4 16.6 6 18"/></svg>
+						</button>
+					</div>
+				</div>
+				<div class="task-meta">
+					if len(card.Hours) > 0 {
+						每日 { strings.Join(card.Hours, " / ") }
+					} else if card.Wired {
+						未排程：只在手动执行时运行
+					} else {
+						执行器未接入：无法执行
+					}
+				</div>
+				<div class="task-meta">{ card.Last }</div>
+				<div><span class={ "uk-badge", templ.KV(card.Class, card.Class != "") }>{ card.Badge }</span></div>
+			</div>
+		}
+	</div>
+}
+
+// TasksRuns is the execution-record table, newest first.
+templ TasksRuns(d page) {
+	<div id="tasks-runs">
+		<div class="uk-card-body" style="padding-bottom:.6rem">
+			<div class="card-head" style="margin-bottom:.35rem">
+				<div class="card-title">执行记录</div>
+				<span class="uk-badge uk-badge-secondary">最新在前</span>
+			</div>
+			<p class="cell-sub">每次执行一个账号写入一条；失败原因与耗时都来自当次执行。</p>
+		</div>
+		if d.TaskRunEmpty != "" {
+			<div class="empty">
+				<div class="empty-icon">
+					<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.2V12l3.2 2.4"/></svg>
+				</div>
+				<div class="card-title">{ d.TaskRunEmpty }</div>
+				<p class="t-dim">{ d.TaskRunDetail }</p>
+			</div>
+		} else {
+			<div style="overflow-x:auto">
+				<table class="uk-table uk-table-divider uk-table-hover uk-table-middle">
+					<thead>
+						<tr><th>时间</th><th>任务</th><th>账号</th><th class="uk-text-right">耗时</th><th>结果</th></tr>
+					</thead>
+					<tbody>
+						for _, run := range d.TaskRuns {
+							<tr>
+								<td class="mono nowrap">{ run.At.Format("01-02 15:04:05") }</td>
+								<td>{ run.TaskName }</td>
+								<td><div class="cell-main">{ run.Name }</div><div class="cell-sub mono">{ run.Account }</div></td>
+								<td class="uk-text-right num">{ run.Elapsed }</td>
+								<td>
+									if run.OK {
+										<span class="tag tag-ok"><span class="tag-dot"></span>成功</span>
+									} else {
+										<span class="tag tag-err"><span class="tag-dot"></span>失败</span>
+										if run.Detail != "" {
+											<div class="cell-sub">{ run.Detail }</div>
+										}
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</div>
+}
+
+// TasksCheckins is the check-in table: only check-in runs, with the credit
+// movement the pool observed around them.
+templ TasksCheckins(d page) {
+	<div id="tasks-checkins">
+		<div class="uk-card-body" style="padding-bottom:.6rem">
+			<div class="card-head" style="margin-bottom:.35rem">
+				<div class="card-title">签到记录</div>
+				<span class="uk-badge uk-badge-secondary">最新在前</span>
+			</div>
+			<p class="cell-sub">只列签到任务；积分变化按账号池余额的前后差计算，余额未知时不显示。</p>
+		</div>
+		if d.TaskCheckinEmpty != "" {
+			<div class="empty">
+				<div class="empty-icon">
+					<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v10M15.5 9.2h-5a2.2 2.2 0 0 0 0 4.4h3a2.2 2.2 0 0 1 0 4.4h-5"/></svg>
+				</div>
+				<div class="card-title">{ d.TaskCheckinEmpty }</div>
+				<p class="t-dim">{ d.TaskCheckinDetail }</p>
+			</div>
+		} else {
+			<div style="overflow-x:auto">
+				<table class="uk-table uk-table-divider uk-table-hover uk-table-middle">
+					<thead>
+						<tr><th>时间</th><th>账号</th><th>结果</th><th class="uk-text-right">积分</th></tr>
+					</thead>
+					<tbody>
+						for _, run := range d.TaskCheckins {
+							<tr>
+								<td class="mono nowrap">{ run.At.Format("01-02 15:04") }</td>
+								<td><div class="cell-main">{ run.Name }</div><div class="cell-sub mono">{ run.Account }</div></td>
+								<td>
+									if run.OK {
+										<span class="tag tag-ok"><span class="tag-dot"></span>成功</span>
+									} else {
+										<span class="tag tag-err"><span class="tag-dot"></span>失败</span>
+										if run.Detail != "" {
+											<div class="cell-sub">{ run.Detail }</div>
+										}
+									}
+								</td>
+								<td class={ "uk-text-right num", templ.KV("t-ok", run.Delta > 0) }>
+									if run.HasDelta {
+										if run.Delta > 0 {
+											+{ formatAmount(run.Delta) }
+										} else {
+											{ formatAmount(run.Delta) }
+										}
+									} else {
+										—
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</div>
+}
+
+// TasksConfigDialog is the dialog body wrapper. The fetched variant re-runs the
+// open helper, which is a no-op while the dialog is already open, so a save
+// response does not reopen it.
+templ TasksConfigDialog(d page) {
+	<div id="task-config-body" data-on-load="wbShowTaskConfig()">@TasksConfigBody(d)</div>
+}
+
+// TasksConfigBody is the read-only execution-settings dialog.
+templ TasksConfigBody(d page) {
+	if d.TaskConfig.Key != "" {
+		<div class="card-title">{ d.TaskConfig.Name } · 执行设置</div>
+		<p class="task-meta" style="margin:.3rem 0 .9rem">{ d.TaskConfig.Desc }</p>
+
+		<div class="field" style="margin-bottom:.85rem">
+			<label class="field-label" for="task-hours">执行时间（小时列表）</label>
+			<div class="chips" style="margin:.15rem 0 .45rem">
+				if len(d.TaskConfig.Hours) > 0 {
+					for _, hour := range d.TaskConfig.Hours {
+						<span class="tag tag-neutral">{ hour }</span>
+					}
+				} else {
+					<span class="t-dim">未排程</span>
+				}
+			</div>
+			<input id="task-hours" class="uk-input uk-form-small" type="text" value={ d.TaskConfig.HoursText } readonly aria-readonly="true"/>
+		</div>
+
+		<div class="field" style="margin-bottom:.85rem">
+			<label class="field-label" for="task-stagger">抖动</label>
+			<input id="task-stagger" class="uk-input uk-form-small" type="text" value={ d.TaskConfig.Stagger } readonly aria-readonly="true"/>
+		</div>
+
+		<div class="uk-alert uk-alert-warning" role="status">
+			<div class="uk-alert-title">只读</div>
+			<p class="cell-sub">
+				if d.TaskConfig.Notice != "" {
+					{ d.TaskConfig.Notice }
+				} else {
+					执行时间当前由配置文件 tasks.hours 决定，界面编辑未接入。
+				}
+			</p>
+		</div>
+
+		<div class="row-line" style="display:flex;justify-content:space-between;gap:1rem;font-size:.8rem">
+			<span class="t-dim">任务键</span><span class="mono">{ d.TaskConfig.Key }</span>
+		</div>
+		<div class="row-line" style="display:flex;justify-content:space-between;gap:1rem;font-size:.8rem">
+			<span class="t-dim">执行对象</span><span>{ d.TaskConfig.Scope }</span>
+		</div>
+		<div class="row-line" style="display:flex;justify-content:space-between;gap:1rem;font-size:.8rem">
+			<span class="t-dim">失败处理</span><span>{ d.TaskConfig.Policy }</span>
+		</div>
+		<div class="row-line" style="display:flex;justify-content:space-between;gap:1rem;font-size:.8rem">
+			<span class="t-dim">积分</span><span>{ d.TaskConfig.Credits }</span>
+		</div>
+
+		<div style="display:flex;align-items:center;justify-content:flex-end;gap:.5rem;margin-top:.9rem;padding-top:.9rem;border-top:1px solid hsl(var(--border))">
+			<button type="button" class="uk-btn uk-btn-default uk-btn-sm" onclick="wbCloseTaskConfig()">关闭</button>
+			<button type="button" class="uk-btn uk-btn-primary uk-btn-sm" data-on-click={ "@post('/ui/tasks/" + d.TaskConfig.Key + "/config', {contentType: 'form', selector: '#tasks-csrf'})" }>保存</button>
+		</div>
+	} else {
+		<p class="t-dim">点任务卡上的设置按钮查看执行设置。</p>
+	}
+}
