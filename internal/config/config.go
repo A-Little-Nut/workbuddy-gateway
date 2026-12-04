@@ -26,9 +26,16 @@ type Config struct {
 type Upstream struct {
 	// BaseURL is the chat base for the CN realm. The global realm keeps its own
 	// default; empty means "use the built-in default for that realm".
-	BaseURL string `json:"base_url"`
-	Timeout string `json:"timeout"`
-	UserAgent string `json:"user_agent"`
+	BaseURL       string `json:"base_url"`
+	GlobalBaseURL string `json:"global_base_url"`
+	Timeout       string `json:"timeout"`
+	HeaderTimeout string `json:"header_timeout"`
+	IdleTimeout   string `json:"idle_timeout"`
+	UserAgent     string `json:"user_agent"`
+	ClientVersion string `json:"client_version"`
+	CliVersion    string `json:"cli_version"`
+	UAStyle       string `json:"ua_style"`
+	GlobalEnabled bool   `json:"global_enabled"`
 }
 
 // Pool holds account-selection and cooldown tuning.
@@ -64,8 +71,10 @@ func Default() Config {
 		AuthDir:   "./auths",
 		StateFile: "./data/state.json",
 		Upstream: Upstream{
-			Timeout:   "120s",
-			UserAgent: "WorkBuddy/1.0",
+			Timeout:       "120s",
+			HeaderTimeout: "120s",
+			IdleTimeout:   "300s",
+			GlobalEnabled: true,
 		},
 		Pool: Pool{
 			MaxInFlight:       3,
@@ -114,13 +123,15 @@ func (c *Config) Validate() error {
 		return errors.New("ui.enabled requires ui.password_hash; run `wb2api hash-password`")
 	}
 	for name, v := range map[string]string{
-		"upstream.timeout":      c.Upstream.Timeout,
-		"pool.min_pick_gap":     c.Pool.MinPickGap,
-		"pool.soft_cooldown":    c.Pool.SoftCooldown,
-		"pool.soft_cooldown_max": c.Pool.SoftCooldownMax,
-		"pool.hard_cooldown":    c.Pool.HardCooldown,
-		"pool.breaker_cooldown": c.Pool.BreakerCooldown,
-		"ui.session_ttl":        c.UI.SessionTTL,
+		"upstream.timeout":        c.Upstream.Timeout,
+		"upstream.header_timeout": c.Upstream.HeaderTimeout,
+		"upstream.idle_timeout":   c.Upstream.IdleTimeout,
+		"pool.min_pick_gap":       c.Pool.MinPickGap,
+		"pool.soft_cooldown":      c.Pool.SoftCooldown,
+		"pool.soft_cooldown_max":  c.Pool.SoftCooldownMax,
+		"pool.hard_cooldown":      c.Pool.HardCooldown,
+		"pool.breaker_cooldown":   c.Pool.BreakerCooldown,
+		"ui.session_ttl":          c.UI.SessionTTL,
 	} {
 		if _, err := time.ParseDuration(v); err != nil {
 			return fmt.Errorf("%s: %w", name, err)

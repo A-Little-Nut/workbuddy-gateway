@@ -103,12 +103,13 @@ func serve(configPath string) error {
 	}
 
 	srv := &http.Server{
-		Addr:              cfg.Listen,
-		Handler:           httpapi.NewRouter(httpapi.Options{
-			APIKey: cfg.APIKey,
-			Models: cfg.Models,
-			Pool:   p,
-			UI:     ui,
+		Addr: cfg.Listen,
+		Handler: httpapi.NewRouter(httpapi.Options{
+			APIKey:   cfg.APIKey,
+			Models:   cfg.Models,
+			Pool:     p,
+			Upstream: newUpstreamClient(cfg),
+			UI:       ui,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

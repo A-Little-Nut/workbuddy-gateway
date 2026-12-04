@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
+	"git.nite07.com/nite/workbuddy-gateway/internal/upstream"
 	"git.nite07.com/nite/workbuddy-gateway/internal/version"
 )
 
@@ -16,6 +17,8 @@ type Options struct {
 	APIKey string
 	Models []string
 	Pool   *pool.Pool
+	// Upstream serves chat completions. When nil the endpoint reports 503.
+	Upstream *upstream.Client
 	// UI is mounted at /ui when non-nil.
 	UI http.Handler
 }
@@ -65,11 +68,14 @@ func NewRouter(o Options) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": out})
 	}))
 
-	// Phase 1 lands the real implementation. Until then this endpoint fails
-	// loudly instead of hanging, so a mis-pointed client is obvious.
+	chat := &chatHandler{pool: o.Pool, up: o.Upstream}
 	mux.HandleFunc("POST /v1/chat/completions", auth(func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusNotImplemented, "not_implemented",
-			"the upstream protocol layer is not wired up yet (phase 1)")
+		if o.Upstream == nil {
+			writeError(w, http.StatusServiceUnavailable, "upstream_unavailable",
+				"the gateway has no upstream client configured")
+			return
+		}
+		chat.serve(w, r)
 	}))
 
 	mux.HandleFunc("GET /status", auth(func(w http.ResponseWriter, r *http.Request) {

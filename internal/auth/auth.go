@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Realm values.
@@ -25,10 +26,13 @@ const (
 
 // Account is one normalised credential.
 type Account struct {
+	mu           sync.RWMutex
 	UID          string
 	Nickname     string
 	RealmName    string // explicit realm, may be empty
 	Domain       string
+	EnterpriseID string
+	ProxyName    string
 	AccessToken  string
 	RefreshToken string
 	DeviceToken  string
@@ -36,6 +40,27 @@ type Account struct {
 	Weight       float64
 	SkipTasks    bool
 	Path         string // source file, empty for a not-yet-saved account
+}
+
+// IsGlobal reports whether the account belongs to the international realm.
+func (a *Account) IsGlobal() bool { return a.Realm() == RealmGlobal }
+
+// DomainValue is the account's upstream domain, empty when unknown.
+func (a *Account) DomainValue() string { return a.Domain }
+
+// AccessTokenValue is a lock-protected snapshot: token refreshes rewrite the
+// field while requests read it.
+func (a *Account) AccessTokenValue() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.AccessToken
+}
+
+// SetAccessToken updates the token under the lock.
+func (a *Account) SetAccessToken(token string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.AccessToken = token
 }
 
 // Realm returns the account realm, falling back to the domain suffix and then

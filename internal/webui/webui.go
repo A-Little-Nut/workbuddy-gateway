@@ -66,10 +66,10 @@ func New(opts Options) (*Server, error) {
 		opts.SessionTTL = 12 * time.Hour
 	}
 	tmpl, err := template.New("").Funcs(template.FuncMap{
-		"credits":      formatCredits,
-		"cool":         formatDuration,
-		"statusClass":  statusClass,
-		"statusLabel":  statusLabel,
+		"credits":     formatCredits,
+		"cool":        formatDuration,
+		"statusClass": statusClass,
+		"statusLabel": statusLabel,
 	}).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -243,9 +243,11 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) disable(w http.ResponseWriter, r *http.Request)     { s.accountAction(w, r, "disable") }
-func (s *Server) enable(w http.ResponseWriter, r *http.Request)      { s.accountAction(w, r, "enable") }
-func (s *Server) clearCooldown(w http.ResponseWriter, r *http.Request) { s.accountAction(w, r, "cooldown/clear") }
+func (s *Server) disable(w http.ResponseWriter, r *http.Request) { s.accountAction(w, r, "disable") }
+func (s *Server) enable(w http.ResponseWriter, r *http.Request)  { s.accountAction(w, r, "enable") }
+func (s *Server) clearCooldown(w http.ResponseWriter, r *http.Request) {
+	s.accountAction(w, r, "cooldown/clear")
+}
 
 func (s *Server) accountAction(w http.ResponseWriter, r *http.Request, action string) {
 	if !s.checkCSRF(r) {

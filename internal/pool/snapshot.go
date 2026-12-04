@@ -24,11 +24,11 @@ type Status struct {
 
 // Counts summarises the pool for /healthz and the UI header.
 type Counts struct {
-	Total     int
-	Ready     int
-	Cooling   int
-	Disabled  int
-	InFlight  int
+	Total    int
+	Ready    int
+	Cooling  int
+	Disabled int
+	InFlight int
 }
 
 // Snapshot returns every account ordered by UID.

@@ -12,15 +12,15 @@ type stateFile struct {
 }
 
 type stateEntry struct {
-	Credits       int64 `json:"credits"`
-	LastUsed      int64 `json:"last_used,omitempty"`
-	CoolingUntil  int64 `json:"cooling_until,omitempty"`
-	BreakerUntil  int64 `json:"breaker_until,omitempty"`
-	Disabled      bool  `json:"disabled,omitempty"`
-	ManualDisable bool  `json:"manual_disabled,omitempty"`
+	Credits       int64  `json:"credits"`
+	LastUsed      int64  `json:"last_used,omitempty"`
+	CoolingUntil  int64  `json:"cooling_until,omitempty"`
+	BreakerUntil  int64  `json:"breaker_until,omitempty"`
+	Disabled      bool   `json:"disabled,omitempty"`
+	ManualDisable bool   `json:"manual_disabled,omitempty"`
 	Reason        string `json:"reason,omitempty"`
-	Success       int64 `json:"success,omitempty"`
-	Errors        int64 `json:"errors,omitempty"`
+	Success       int64  `json:"success,omitempty"`
+	Errors        int64  `json:"errors,omitempty"`
 }
 
 // LoadState restores runtime state. A missing file is not an error; a corrupt
