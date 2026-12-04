@@ -27,8 +27,10 @@ data: [DONE]
 // upstream must see the same identity headers the real desktop client sends.
 func TestChatSendsOfficialFingerprintAndAggregates(t *testing.T) {
 	var seen http.Header
+	var seenBody []byte
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = r.Header.Clone()
+		seenBody, _ = io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, sseFrames)
 	}))
@@ -84,6 +86,17 @@ func TestChatSendsOfficialFingerprintAndAggregates(t *testing.T) {
 	}
 	if seen.Get("X-Conversation-Request-ID") == "" || seen.Get("X-B3-TraceId") == "" {
 		t.Error("conversation header family missing")
+	}
+	// The upstream rejects non-streaming calls, so the body must be rewritten.
+	var rewritten map[string]any
+	if err := json.Unmarshal(seenBody, &rewritten); err != nil {
+		t.Fatalf("upstream body is not JSON: %v", err)
+	}
+	if rewritten["stream"] != true {
+		t.Errorf("stream not forced: %s", seenBody)
+	}
+	if opts, ok := rewritten["stream_options"].(map[string]any); !ok || opts["include_usage"] != true {
+		t.Errorf("stream_options not injected: %s", seenBody)
 	}
 }
 
