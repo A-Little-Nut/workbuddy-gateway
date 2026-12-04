@@ -373,39 +373,3 @@ func sanitizeMessages(messages []any) bool {
 	}
 	return changed
 }
-
-// ConfigureSanitize 注入运行期额外词表（启动时调用一次，来自 config.json 的
-// features.sanitize_extra_features / sanitize_extra_rewrites）。
-//
-// 为什么要有这个入口：上游的黑名单是**逐词扩充**的——2026-10-24 是 GUI 句、10-27
-// 变成 workspace root（CangShui/workbuddy-gateway#24 → #28），每次都得重编译镜像、
-// 重新部署才能跟上。把它做成配置项后，运维只需改 config.json 重启容器，不再等发版。
-//
-// 幂等：每次都整体替换而不是 append，重复调用不会让同一词叠加多次。
-// 参数为空表示清空额外词表（回落到内置静态表）。
-func ConfigureSanitize(extraFeatures []string, extraRewrites [][2]string) {
-	cleanFeatures := make([]string, 0, len(extraFeatures))
-	for _, f := range extraFeatures {
-		if f = strings.TrimSpace(f); f != "" {
-			cleanFeatures = append(cleanFeatures, f)
-		}
-	}
-	cleanRewrites := make([][2]string, 0, len(extraRewrites))
-	for _, rw := range extraRewrites {
-		if rw[0] == "" || rw[0] == rw[1] {
-			continue
-		}
-		cleanRewrites = append(cleanRewrites, rw)
-	}
-	sanitizeMu.Lock()
-	sanitizeExtraFeatures = cleanFeatures
-	sanitizeExtraRewrites = cleanRewrites
-	sanitizeMu.Unlock()
-}
-
-// SanitizeExtraCounts 当前运行期词表的条数（供热重载日志与测试）。
-func SanitizeExtraCounts() (features, rewrites int) {
-	sanitizeMu.RLock()
-	defer sanitizeMu.RUnlock()
-	return len(sanitizeExtraFeatures), len(sanitizeExtraRewrites)
-}

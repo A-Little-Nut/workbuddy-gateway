@@ -24,13 +24,3 @@ var reasoningAsContent atomic.Bool
 func init() {
 	reasoningAsContent.Store(true)
 }
-
-// ConfigureReasoningFallback 设置兜底开关（启动时调用一次；测试可来回切）。
-func ConfigureReasoningFallback(on bool) {
-	reasoningAsContent.Store(on)
-}
-
-// ReasoningFallbackEnabled 报告当前是否启用兜底（供测试与启动日志使用）。
-func ReasoningFallbackEnabled() bool {
-	return reasoningAsContent.Load()
-}

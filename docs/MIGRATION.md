@@ -29,10 +29,7 @@ The schema is smaller. Map the old keys as follows:
 
 Not carried over on purpose: Upstash Redis mirroring, cost ledger and
 exploration, travel/school/night-cat tasks, request statistics. The web UI
-replaces the admin JSON endpoints. Per-account egress routes keep their field in
-the credential file and their transport hook in the client, but no configuration
-maps a route name to a proxy yet, so every request leaves through the process
-default.
+replaces the admin JSON endpoints.
 
 ## Accounts that must not run tasks
 

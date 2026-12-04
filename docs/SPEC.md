@@ -95,4 +95,8 @@ Status: M0–M4 landed. Remaining known gaps are listed under "Known gaps".
   system prompt through unchanged, with fingerprint sanitisation on top.
 - Activity report and cat-travel style tasks are not ported. Check-in and
   keep-alive cover account survival and credit accrual.
-- Per-account egress routes: transport hooks exist, configuration is not wired.
+- Per-account egress routes were dropped with the review fixes: the `proxy`
+  field, the route table and the hint subsystem are gone rather than half-wired.
+  Every request leaves through the process default (environment proxy or
+  direct). Reintroducing per-account egress means a new design, not restoring
+  deleted code.

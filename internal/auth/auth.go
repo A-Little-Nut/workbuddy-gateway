@@ -37,7 +37,6 @@ type Account struct {
 	RealmName    string // explicit realm, may be empty
 	Domain       string
 	EnterpriseID string
-	ProxyName    string
 	AccessToken  string
 	RefreshToken string
 	DeviceToken  string
@@ -250,7 +249,6 @@ func applyFields(a *Account, m map[string]json.RawMessage, nested bool) {
 	setStr(&a.Nickname, "nickname", "nickname")
 	setStr(&a.EnterpriseID, "enterpriseId", "enterprise_id")
 	setStr(&a.DeviceToken, "deviceToken", "device_token")
-	setStr(&a.ProxyName, "proxy", "proxy")
 	if v := pickInt(m, "expiresAt", "expires_at"); v != 0 {
 		a.ExpiresAt = v
 	}
@@ -474,7 +472,7 @@ func (a *Account) Snapshot() *Account {
 	defer a.mu.RUnlock()
 	return &Account{
 		UID: a.UID, Nickname: a.Nickname, RealmName: a.RealmName,
-		Domain: a.Domain, EnterpriseID: a.EnterpriseID, ProxyName: a.ProxyName,
+		Domain: a.Domain, EnterpriseID: a.EnterpriseID,
 		AccessToken: a.AccessToken, RefreshToken: a.RefreshToken,
 		DeviceToken: a.DeviceToken, ExpiresAt: a.ExpiresAt,
 		Weight: a.Weight, SkipTasks: a.SkipTasks, Path: a.Path,
