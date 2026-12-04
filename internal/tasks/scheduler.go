@@ -287,6 +287,14 @@ func (s *Scheduler) runOne(ctx context.Context, kind, src string, acct *auth.Acc
 		// Host calls close over this account: the scripts never handle tokens.
 		"checkin": func() map[string]any {
 			before, known := s.balance(acct.UID)
+			if !known {
+				// A pool that has never sampled this account cannot anchor the
+				// delta; ask upstream once so a check-in still reports what it
+				// earned instead of an empty cell.
+				if c, cerr := s.opts.Upstream.Credits(acct); cerr == nil && c > 0 {
+					before, known = c, true
+				}
+			}
 			err := s.opts.Upstream.DailyCheckin(acct)
 			if err != nil && !upstream.IsAlreadyCheckin(err) {
 				out.fail(err.Error())

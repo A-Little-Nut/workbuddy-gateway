@@ -60,7 +60,9 @@ function run(ctx) {
 	if !ok || res["ok"] != true {
 		t.Fatalf("result = %#v", out)
 	}
-	if len(calls) != 2 {
+	// Before the fix an unsampled pool left the delta empty. The check-in now
+	// asks upstream for the balance first, so the run records what it earned.
+	if len(calls) != 3 || !strings.HasSuffix(calls[1], "/daily-checkin") {
 		t.Fatalf("calls = %v", calls)
 	}
 	if got := p.Snapshot()[0].Credits; got != 42 {
