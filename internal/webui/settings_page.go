@@ -164,6 +164,22 @@ func rowPrompt(name, hint string) settingRow {
 	return settingRow{Key: "只读", Name: name, Hint: hint, Kind: "prompt"}
 }
 
+// selectValue is the value a dropdown should start on. A config that never set
+// the key holds "", which matches no option; the control then falls back to the
+// first option, which is what the native <select> showed and what the save
+// handler would write if the operator left it alone.
+func (r settingRow) selectValue() string {
+	for _, o := range r.Options {
+		if o.Value == r.Value {
+			return r.Value
+		}
+	}
+	if len(r.Options) > 0 {
+		return r.Options[0].Value
+	}
+	return r.Value
+}
+
 // controlClass is the wrapper class of one row's control.
 func (r settingRow) controlClass() string {
 	switch r.Kind {

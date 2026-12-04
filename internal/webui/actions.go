@@ -4,8 +4,10 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"sync"
+	"strings"
 	"time"
+
+	"github.com/a-h/templ"
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/accountlogin"
 	"git.nite07.com/nite/workbuddy-gateway/internal/auth"
@@ -93,16 +95,20 @@ func (s *Server) loadAccounts() []*auth.Account {
 	return accounts
 }
 
-// pendingLogin tracks sign-ins started from the browser.
-type pendingLogin struct {
-	mu      sync.Mutex
-	realm   string
-	authURL string
-	started time.Time
-	done    bool
-	result  accountlogin.Result
-	err     error
-}
+// The four values the status fragments branch on. They are the registry's
+// statuses spelled once here so a template never invents a fifth.
+const (
+	loginPending = string(accountlogin.StatusPending)
+	loginAdded   = string(accountlogin.StatusAdded)
+	loginFailed  = string(accountlogin.StatusFailed)
+	loginExpired = string(accountlogin.StatusExpired)
+)
+
+// loginExpiredMsg is the single wording for a state this process cannot explain
+// any more: a restarted server, a stale tab, a truncated URL, or a sign-in
+// nobody finished in time. "Expired" and "unknown" are the same thing to the
+// operator, and neither is a failure.
+const loginExpiredMsg = "这次登录已过期，请重新开始。"
 
 // statusPageParam marks a poll sent by the fallback login-wait page. The dialog
 // and that page share the status URL, but the fragment each expects is worded
@@ -114,7 +120,37 @@ func (d page) statusPollURL() string {
 	return "/ui/accounts/new/" + d.State + "/status?" + statusPageParam + "=1"
 }
 
-func (s *Server) loginStore() *sync.Map { return s.logins }
+// loginPollTimeout bounds how long the server keeps asking upstream for the
+// token of one sign-in. The answer then stays readable for
+// accountlogin.DefaultKeep, so a dialog that was hidden behind another tab
+// still finds "added" when it comes back.
+const loginPollTimeout = 15 * time.Minute
+
+// loginStatus projects one registry answer onto the page fields. It is the only
+// place that maps a state to what the UI shows, so the dialog, the fallback page
+// and their status endpoints cannot drift apart.
+func (s *Server) loginStatus(state string) page {
+	snap := s.signIns.Snapshot(state)
+	d := page{State: state, AuthURL: snap.AuthURL, Realm: snap.Realm}
+	switch snap.Status {
+	case accountlogin.StatusAdded:
+		d.LoginStatus = loginAdded
+		d.UID = snap.UID
+	case accountlogin.StatusFailed:
+		d.LoginStatus = loginFailed
+		d.Error = snap.Reason
+	case accountlogin.StatusExpired:
+		d.LoginStatus = loginExpired
+		d.Error = loginExpiredMsg
+	default:
+		d.LoginStatus = loginPending
+		d.Waiting = true
+	}
+	if d.Realm != auth.RealmGlobal {
+		d.Realm = auth.RealmCN
+	}
+	return d
+}
 
 // addAccountForm serves both flows: a Datastar GET returns the first step as a
 // fragment that also opens the dialog, a plain GET renders the fallback page.
@@ -141,6 +177,10 @@ func (s *Server) addAccountForm(w http.ResponseWriter, r *http.Request) {
 // addAccountStart asks the account service for a state and authorisation URL,
 // then shows the second step. A failure keeps the dialog on step one with the
 // reason instead of dropping the operator on an error page.
+//
+// The form may carry a state. A resent POST, a second tab or a "重新开始" that
+// comes back with the same state must resume that sign-in: the registry starts
+// one poll loop per state, and upstream is not asked for a second state.
 func (s *Server) addAccountStart(w http.ResponseWriter, r *http.Request) {
 	if !s.checkCSRF(r) {
 		http.Error(w, "bad csrf token", http.StatusForbidden)
@@ -169,15 +209,40 @@ func (s *Server) addAccountStart(w http.ResponseWriter, r *http.Request) {
 		fail("登录流程未接入：服务端没有配置账号登录服务，无法发起扫码登录。")
 		return
 	}
+	// Resume before starting: a state this server already tracks is answered
+	// from the registry, and Begin would refuse to start a second loop anyway.
+	if state := strings.TrimSpace(r.PostFormValue("state")); state != "" {
+		if snap := s.signIns.Snapshot(state); snap.Known() {
+			d := s.loginStatus(state)
+			d.CSRF = sess.csrf
+			if wantsDatastar(r) {
+				frag, err := fragment(AddAccountStep2(d))
+				if err != nil {
+					log.Printf("ERR: [ui] render AddAccountStep2: %v", err)
+					http.Error(w, "internal error", http.StatusInternalServerError)
+					return
+				}
+				newSSE(w).mergeFragments("#add-account-panel", "inner", frag)
+				return
+			}
+			http.Redirect(w, r, "/ui/accounts/new/"+state, http.StatusSeeOther)
+			return
+		}
+	}
 	state, authURL, err := s.opts.Login.Start(r.Context(), realm)
 	if err != nil {
 		fail("无法开始登录：" + err.Error())
 		return
 	}
-	s.loginStore().Store(state, &pendingLogin{realm: realm, authURL: authURL, started: s.now()})
+	// Begin stores the state and starts its one poll loop. The loop lives on
+	// the server, not in the browser tab: a closed dialog, a reload or a tab
+	// that never ran the timer must not lose a sign-in the operator already
+	// approved.
+	snap := s.signIns.Begin(state, realm, authURL)
 	if wantsDatastar(r) {
-		frag, err := fragment(AddAccountStep2(
-			page{CSRF: sess.csrf, Realm: realm, State: state, AuthURL: authURL}))
+		frag, err := fragment(AddAccountStep2(page{
+			CSRF: sess.csrf, Realm: realm, State: state, AuthURL: snap.AuthURL,
+			LoginStatus: loginPending}))
 		if err != nil {
 			log.Printf("ERR: [ui] render AddAccountStep2: %v", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
@@ -189,68 +254,69 @@ func (s *Server) addAccountStart(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/ui/accounts/new/"+state, http.StatusSeeOther)
 }
 
+// addAccountWait is the fallback page for a plain browser GET. A state this
+// process does not know (restart, old bookmark) starts a new sign-in instead of
+// rendering a dead page.
 func (s *Server) addAccountWait(w http.ResponseWriter, r *http.Request) {
 	state := r.PathValue("state")
-	p := s.lookupLogin(state)
-	if p == nil {
+	if !s.signIns.Snapshot(state).Known() {
 		http.Redirect(w, r, "/ui/accounts/new", http.StatusSeeOther)
 		return
 	}
 	sess, _ := s.currentSession(r)
-	renderPage(w, r, LoginWaitPage(page{Title: "Sign in an account", CSRF: sess.csrf,
-		AuthURL: p.authURL, State: state}))
+	d := s.loginStatus(state)
+	d.Title = "Sign in an account"
+	d.CSRF = sess.csrf
+	renderPage(w, r, LoginWaitPage(d))
 }
 
+// addAccountStatus is the polling endpoint. It only reads: the upstream poll and
+// the credential write happen on the server-side loop, so ten tabs polling this
+// URL cannot produce a second Save.
 func (s *Server) addAccountStatus(w http.ResponseWriter, r *http.Request) {
-	state := r.PathValue("state")
-	p := s.lookupLogin(state)
-	if p == nil {
-		s.renderLoginStatus(w, r, page{Error: "这次登录已过期，请重新开始。"})
-		return
-	}
-	// Two overlapping polls or two browser tabs would otherwise Poll and Save
-	// twice, racing on the same file.
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if !p.done {
-		res, err := s.opts.Login.Poll(r.Context(), p.realm, state)
-		switch {
-		case errors.Is(err, accountlogin.ErrPending):
-			s.renderLoginStatus(w, r, page{Waiting: true, AuthURL: p.authURL, State: state})
-			return
-		case err != nil:
-			p.err = err
-			p.done = true
-			s.renderLoginStatus(w, r, page{Error: err.Error(), State: state})
-			return
-		default:
-			if _, err := accountlogin.Save(s.opts.AuthDir, res); err != nil {
-				p.err = err
-				p.done = true
-				s.renderLoginStatus(w, r, page{Error: "无法保存凭据：" + err.Error(), State: state})
-				return
-			}
-			p.done = true
-			p.result = res
-		}
-	}
-	s.renderLoginStatus(w, r, page{Added: true, UID: p.result.UID, State: state})
+	s.renderLoginStatus(w, r, s.loginStatus(r.PathValue("state")))
 }
 
 // renderLoginStatus answers the polling endpoint. The add-account dialog and
 // the fallback page poll the same URL but word the status differently, so the
-// fallback page appends statusPageQuery and gets its own component; everything
+// fallback page appends statusPageParam and gets its own component; everything
 // else (the dialog) gets the dialog's. A non-Datastar caller — a direct fetch
 // of the URL — gets the plain fallback fragment.
-func (s *Server) renderLoginStatus(w http.ResponseWriter, r *http.Request, data page) {
+func (s *Server) renderLoginStatus(w http.ResponseWriter, r *http.Request, d page) {
 	if !wantsDatastar(r) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		renderComponent(w, r, LoginStatus(data))
+		renderComponent(w, r, LoginStatus(d))
 		return
 	}
-	status := AddLoginStatus(data)
+	sse := newSSE(w)
+	if d.LoginStatus == loginAdded {
+		// The credential is on disk and the pool was synced by the loop. Patch
+		// what the operator is looking at *before* the status fragment closes
+		// the dialog, so closing it never reveals a stale table.
+		sess, _ := s.currentSession(r)
+		accounts := s.opts.Pool.Snapshot()
+		data := page{
+			CSRF: sess.csrf, Accounts: accounts, Counts: s.opts.Pool.Counts(),
+			Overview: overviewOf(accounts),
+		}
+		for _, patch := range []struct {
+			selector string
+			render   func(page) templ.Component
+		}{
+			{"#accounts-kpis", AccountsKPIs},
+			{"#accounts-table", AccountsTable},
+		} {
+			frag, err := fragment(patch.render(data))
+			if err != nil {
+				log.Printf("ERR: [ui] render %s patch: %v", patch.selector, err)
+				return
+			}
+			sse.mergeFragments(patch.selector, "outer", frag)
+		}
+	}
+	status := AddLoginStatus(d)
 	if r.URL.Query().Get(statusPageParam) == "1" {
-		status = LoginStatus(data)
+		status = LoginStatus(d)
 	}
 	frag, err := fragment(status)
 	if err != nil {
@@ -258,32 +324,23 @@ func (s *Server) renderLoginStatus(w http.ResponseWriter, r *http.Request, data 
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	sse := newSSE(w)
 	sse.mergeFragments("#add-login-status", "outer", frag)
-	if data.Added {
-		// The new credential is on disk; the pool picks it up on its next sync.
-		// Pushing the table now at least clears the stale row set.
-		sess, _ := s.currentSession(r)
-		table, err := fragment(AccountsTable(page{
-			CSRF: sess.csrf, Counts: s.opts.Pool.Counts(), Accounts: s.opts.Pool.Snapshot(),
-		}))
-		if err != nil {
-			log.Printf("ERR: [ui] render AccountsTable: %v", err)
-			return
-		}
-		sse.mergeFragments("#accounts-table", "outer", table)
-	}
 }
 
-func (s *Server) lookupLogin(state string) *pendingLogin {
-	v, ok := s.loginStore().Load(state)
-	if !ok {
-		return nil
+// syncPool re-reads the auth directory so a credential written a moment ago
+// shows up in the table immediately instead of after the watcher's next tick.
+// An unreadable directory is skipped for the same reason pool.Watch skips it:
+// syncing an empty list would wipe cooldowns and credit figures.
+func (s *Server) syncPool() {
+	if s.opts.Pool == nil {
+		return
 	}
-	p := v.(*pendingLogin)
-	if s.now().Sub(p.started) > 15*time.Minute {
-		s.loginStore().Delete(state)
-		return nil
+	accounts, errs := auth.LoadDir(s.opts.AuthDir)
+	for _, err := range errs {
+		if errors.Is(err, auth.ErrDirUnreadable) {
+			log.Printf("WARN: [ui] auth dir unreadable, pool not synced: %v", err)
+			return
+		}
 	}
-	return p
+	s.opts.Pool.Sync(accounts)
 }

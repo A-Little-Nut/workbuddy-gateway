@@ -186,8 +186,10 @@ func postSettingsForm(t *testing.T, s *Server, cookie *http.Cookie, path string,
 func settingsFormFieldNames(t *testing.T, body string) map[string]bool {
 	t.Helper()
 	names := map[string]bool{}
-	// Only form controls count: <meta name="viewport"> is not a field.
-	re := regexp.MustCompile(`(?i)<(?:input|select|textarea)\b[^>]*\bname="([^"]+)"`)
+	// Only form controls count: <meta name="viewport"> is not a field. A
+	// dropdown is a Franken <uk-select>, whose name lands on the host element
+	// (the component renders its hidden input client-side).
+	re := regexp.MustCompile(`(?i)<(?:input|select|textarea|uk-select)\b[^>]*\bname="([^"]+)"`)
 	for _, m := range re.FindAllStringSubmatch(body, -1) {
 		if m[1] == "csrf" {
 			continue

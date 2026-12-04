@@ -91,9 +91,11 @@ func TestModelMatrixMergesCatalogues(t *testing.T) {
 	}
 	want := []ModelUsage{
 		// Shared model first (2 accounts), then the singles by name.
-		{Model: "gpt-5", Vendor: "openai", Multiplier: 1.5, Available: []string{"acct-a", "acct-b"}, Missing: []string{}},
-		{Model: "claude-sonnet-4", Vendor: "anthropic", Multiplier: 2, Available: []string{"acct-a"}, Missing: []string{"acct-b"}},
-		{Model: "deepseek-v4-flash", Vendor: "deepseek", Multiplier: 0, Available: []string{"acct-b"}, Missing: []string{"acct-a"}},
+		// The fixture catalogue reports maxOutputTokens=4096 for every entry;
+		// context window and efforts stay zero/empty because it does not.
+		{Model: "gpt-5", Vendor: "openai", MaxOutput: 4096, Multiplier: 1.5, Available: []string{"acct-a", "acct-b"}, Missing: []string{}},
+		{Model: "claude-sonnet-4", Vendor: "anthropic", MaxOutput: 4096, Multiplier: 2, Available: []string{"acct-a"}, Missing: []string{"acct-b"}},
+		{Model: "deepseek-v4-flash", Vendor: "deepseek", MaxOutput: 4096, Multiplier: 0, Available: []string{"acct-b"}, Missing: []string{"acct-a"}},
 	}
 	if !reflect.DeepEqual(got.Models, want) {
 		t.Fatalf("matrix mismatch\n got: %+v\nwant: %+v", got.Models, want)
@@ -278,5 +280,70 @@ func TestVendorForModel(t *testing.T) {
 		if got := vendorForModel(in); got != want {
 			t.Fatalf("vendorForModel(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestModelMatrixCarriesCatalogueMetadata checks the per-model metadata the
+// model page renders. A shared model is listed with the first non-zero context
+// window, max output, thinking tiers and multiplier any account reports; a
+// later sparse catalogue must not blank a value an earlier one supplied.
+func TestModelMatrixCarriesCatalogueMetadata(t *testing.T) {
+	srv := newCatalogueServer(t, map[string]string{
+		"token-a": `{"code":0,"data":{"models":[
+			{"id":"claude-sonnet-4","maxInputTokens":200000,"maxOutputTokens":64000,"credits":"2x",
+			 "reasoning":{"defaultEffort":"high","supportedEfforts":["low","medium","high"]}},
+			{"id":"gpt-5","maxInputTokens":128000,"maxOutputTokens":16384,"credits":"1x"}
+		],"agents":[{"name":"cli","models":["claude-sonnet-4","gpt-5"]}]}}`,
+		"token-b": `{"code":0,"data":{"models":[
+			{"id":"claude-sonnet-4","maxOutputTokens":4096},
+			{"id":"gpt-5","maxOutputTokens":32000,"credits":"3x",
+			 "reasoning":{"supportedEfforts":["high"]}}
+		],"agents":[{"name":"cli","models":["claude-sonnet-4","gpt-5"]}]}}`,
+	})
+	got, err := matrixClient(srv).ModelMatrix(context.Background(), []AccountRef{
+		matrixAccount("acct-a", "token-a"),
+		matrixAccount("acct-b", "token-b"),
+	})
+	if err != nil {
+		t.Fatalf("ModelMatrix: %v", err)
+	}
+	if len(got.Models) != 2 {
+		t.Fatalf("got %d models, want 2: %+v", len(got.Models), got.Models)
+	}
+	byID := make(map[string]ModelUsage, len(got.Models))
+	for _, m := range got.Models {
+		byID[m.Model] = m
+	}
+
+	claude, ok := byID["claude-sonnet-4"]
+	if !ok {
+		t.Fatalf("claude-sonnet-4 missing from %+v", got.Models)
+	}
+	if claude.ContextWindow != 200000 || claude.MaxOutput != 64000 {
+		t.Fatalf("claude metadata = context %d / max %d, want 200000 / 64000",
+			claude.ContextWindow, claude.MaxOutput)
+	}
+	if want := []string{"low", "medium", "high"}; !reflect.DeepEqual(claude.Efforts, want) {
+		t.Fatalf("claude efforts = %v, want %v", claude.Efforts, want)
+	}
+	if claude.Multiplier != 2 {
+		t.Fatalf("claude multiplier = %v, want 2", claude.Multiplier)
+	}
+
+	gpt, ok := byID["gpt-5"]
+	if !ok {
+		t.Fatalf("gpt-5 missing from %+v", got.Models)
+	}
+	// The second catalogue reports max output 32000 and effort "high"; only the
+	// missing efforts may be filled from it, never the already-known max output.
+	if gpt.ContextWindow != 128000 || gpt.MaxOutput != 16384 {
+		t.Fatalf("gpt metadata = context %d / max %d, want 128000 / 16384",
+			gpt.ContextWindow, gpt.MaxOutput)
+	}
+	if want := []string{"high"}; !reflect.DeepEqual(gpt.Efforts, want) {
+		t.Fatalf("gpt efforts = %v, want %v", gpt.Efforts, want)
+	}
+	if gpt.Multiplier != 1 {
+		t.Fatalf("gpt multiplier = %v, want the first non-zero 1", gpt.Multiplier)
 	}
 }

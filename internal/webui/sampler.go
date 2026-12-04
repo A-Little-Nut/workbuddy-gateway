@@ -114,5 +114,11 @@ func (s *Server) Close() error {
 			log.Printf("WARN: [ui] sampler still running after %s", closeGrace)
 		}
 	}
+	// Sign-in poll loops: the registry cancels them and gives an in-flight Poll
+	// a short grace. A poll blocked on the upstream client would otherwise keep
+	// the goroutine (and its credential write) alive past shutdown.
+	if s.signIns != nil {
+		s.signIns.Close()
+	}
 	return nil
 }

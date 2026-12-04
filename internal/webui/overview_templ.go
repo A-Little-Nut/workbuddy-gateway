@@ -249,7 +249,7 @@ func overviewContent(d page) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<div class=\"empty\"><div class=\"empty-icon\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"8\" r=\"3.4\"></circle><path d=\"M4.5 19.5c.9-3.6 3.8-5.5 7.5-5.5s6.6 1.9 7.5 5.5\"></path></svg></div><div class=\"t-dim\">还没有账号。把凭据文件放进 auth 目录后这里会显示状态。</div></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<div class=\"empty\"><div class=\"empty-icon\"><uk-icon icon=\"user-round\" width=\"20\" height=\"20\" stroke-width=\"1.6\"></uk-icon></div><div class=\"t-dim\">还没有账号。把凭据文件放进 auth 目录后这里会显示状态。</div></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

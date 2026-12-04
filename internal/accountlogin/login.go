@@ -10,11 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/auth"
@@ -29,6 +32,15 @@ type Service struct {
 	Client *upstream.Client
 	// BaseURL overrides the per-realm default (tests).
 	BaseURL map[string]string
+
+	// jarOnce/jar hold the cookies of the sign-in conversation. The upstream
+	// sets session cookies on the state call; replaying them on the token call
+	// keeps Start and Poll talking to it as one client, whatever the upstream
+	// binds the state to. The jar belongs to this service and is never attached
+	// to the shared upstream client, so API traffic cannot pick up a login
+	// cookie.
+	jarOnce sync.Once
+	jar     http.CookieJar
 }
 
 func (s *Service) base(realm string) string {
@@ -50,6 +62,33 @@ func (s *Service) client() *upstream.Client {
 	return upstream.New()
 }
 
+// httpClient returns the client the sign-in calls go through. It is the
+// upstream client's transport with the sign-in cookie jar attached; copying
+// the struct keeps the shared client (used for chat and billing) cookie-free.
+func (s *Service) httpClient() *http.Client {
+	s.jarOnce.Do(func() {
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			// cookiejar.New only fails on a nil PSL, which never happens here.
+			log.Printf("WARN: [login] cookie jar unavailable: %v", err)
+			return
+		}
+		s.jar = jar
+	})
+	c := *s.client().HTTP
+	c.Jar = s.jar
+	return &c
+}
+
+// ShortState is the state prefix a log line carries: enough to match a sign-in
+// against the browser tab, short enough to keep the log readable.
+func ShortState(state string) string {
+	if len(state) > 8 {
+		return state[:8]
+	}
+	return state
+}
+
 // Start returns the state to poll and the URL the user must open.
 func (s *Service) Start(ctx context.Context, realm string) (state, authURL string, err error) {
 	c := s.client()
@@ -60,20 +99,22 @@ func (s *Service) Start(ctx context.Context, realm string) (state, authURL strin
 		return "", "", err
 	}
 	c.CommonHeaders(req, acct)
-	data, err := s.do(req)
-	if err != nil {
-		return "", "", fmt.Errorf("auth state: %w", err)
+	rep := s.call(req)
+	if rep.err != nil {
+		log.Printf("WARN: [login] start realm=%s http=%d code=%d: %v", realm, rep.status, rep.code, rep.err)
+		return "", "", fmt.Errorf("auth state: %w", rep.err)
 	}
 	var out struct {
 		State   string `json:"state"`
 		AuthURL string `json:"authUrl"`
 	}
-	if err := json.Unmarshal(data, &out); err != nil {
+	if err := json.Unmarshal(rep.data, &out); err != nil {
 		return "", "", fmt.Errorf("auth state parse: %w", err)
 	}
 	if out.State == "" || out.AuthURL == "" {
 		return "", "", errors.New("auth state: missing state or authUrl")
 	}
+	log.Printf("INFO: [login] start realm=%s state=%s auth-url=%.60s", realm, ShortState(out.State), out.AuthURL)
 	return out.State, out.AuthURL, nil
 }
 
@@ -100,18 +141,24 @@ func (s *Service) Poll(ctx context.Context, realm, state string) (Result, error)
 		return Result{}, err
 	}
 	c.CommonHeaders(req, acct)
-	data, err := s.do(req)
-	if err != nil {
-		var se *statusError
-		if errors.As(err, &se) {
-			// A business "code != 0" comes back with HTTP 200 and means the
-			// browser has not finished yet. A real 4xx is a failure: reporting
-			// it as pending would leave the page polling for fifteen minutes.
-			if se.status < 400 {
-				return Result{}, ErrPending
-			}
+	rep := s.call(req)
+	// One line per attempt: the state prefix ties it to the browser tab, and
+	// the HTTP status plus the business code say whether the browser side is
+	// still pending or the call itself broke.
+	log.Printf("INFO: [login] poll state=%s realm=%s http=%d code=%d msg=%q err=%v",
+		ShortState(state), realm, rep.status, rep.code, rep.msg, rep.err)
+	switch {
+	case rep.err != nil:
+		// A 4xx/5xx or a transport error is a real failure: reporting it as
+		// pending would leave the page polling for fifteen minutes.
+		if rep.status >= 400 {
+			return Result{}, &statusError{status: rep.status, body: rep.err.Error()}
 		}
-		return Result{}, err
+		return Result{}, rep.err
+	case rep.code != 0:
+		// The upstream answers a second-sign-in-still-pending call with HTTP
+		// 200 and a non-zero business code.
+		return Result{}, ErrPending
 	}
 	var tok struct {
 		AccessToken  string `json:"accessToken"`
@@ -119,7 +166,8 @@ func (s *Service) Poll(ctx context.Context, realm, state string) (Result, error)
 		ExpiresIn    int64  `json:"expiresIn"`
 		Domain       string `json:"domain"`
 	}
-	if err := json.Unmarshal(data, &tok); err != nil || tok.AccessToken == "" {
+	if err := json.Unmarshal(rep.data, &tok); err != nil || tok.AccessToken == "" {
+		log.Printf("WARN: [login] poll state=%s: code=0 but no accessToken in %d bytes", ShortState(state), len(rep.data))
 		return Result{}, ErrPending
 	}
 	res := Result{
@@ -136,17 +184,28 @@ func (s *Service) Poll(ctx context.Context, realm, state string) (Result, error)
 	if err == nil {
 		c.CommonHeaders(acctReq, acct)
 		acctReq.Header.Set("Authorization", "Bearer "+tok.AccessToken)
-		if raw, err := s.do(acctReq); err == nil {
+		acctRep := s.call(acctReq)
+		if acctRep.err != nil {
+			log.Printf("WARN: [login] account info state=%s http=%d code=%d: %v",
+				ShortState(state), acctRep.status, acctRep.code, acctRep.err)
+		} else {
 			var a struct {
 				UID          string `json:"uid"`
 				EnterpriseID string `json:"enterpriseId"`
 				Nickname     string `json:"nickname"`
 			}
-			if json.Unmarshal(raw, &a) == nil {
+			if json.Unmarshal(acctRep.data, &a) == nil {
 				res.UID, res.Nickname, res.EnterpriseID = a.UID, a.Nickname, a.EnterpriseID
+			} else {
+				log.Printf("WARN: [login] account info state=%s: parse failed", ShortState(state))
 			}
 		}
 	}
+	if res.UID == "" {
+		log.Printf("WARN: [login] token state=%s came back without a uid; Save falls back to a timestamped file name",
+			ShortState(state))
+	}
+	log.Printf("INFO: [login] authorized state=%s uid=%q nickname=%q domain=%q", ShortState(state), res.UID, res.Nickname, res.Domain)
 	return res, nil
 }
 
@@ -218,19 +277,27 @@ func (e *statusError) Error() string {
 	return fmt.Sprintf("upstream status %d: %s", e.status, e.body)
 }
 
-// do unwraps the {code,msg,data} envelope.
-func (s *Service) do(req *http.Request) (json.RawMessage, error) {
-	resp, err := s.client().HTTP.Do(req)
+// reply is one unwrapped upstream answer: the HTTP status and the business
+// code stay separate so the caller can log them and tell "still pending" (HTTP
+// 200, code != 0) from "the call broke" (transport error, 4xx/5xx).
+type reply struct {
+	status int
+	code   int
+	msg    string
+	data   json.RawMessage
+	err    error
+}
+
+// call performs one request and unwraps the {code,msg,data} envelope.
+func (s *Service) call(req *http.Request) reply {
+	resp, err := s.httpClient().Do(req)
 	if err != nil {
-		return nil, err
+		return reply{err: err}
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return nil, fmt.Errorf("read body: %w", err)
-	}
-	if resp.StatusCode >= 400 {
-		return nil, &statusError{status: resp.StatusCode, body: string(raw)}
+		return reply{status: resp.StatusCode, err: fmt.Errorf("read body: %w", err)}
 	}
 	var env struct {
 		Code int             `json:"code"`
@@ -238,11 +305,14 @@ func (s *Service) do(req *http.Request) (json.RawMessage, error) {
 		Data json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {
-		return nil, fmt.Errorf("parse failed: %w", err)
+		if resp.StatusCode >= 400 {
+			return reply{status: resp.StatusCode, err: fmt.Errorf("upstream status %d: %s", resp.StatusCode, string(raw))}
+		}
+		return reply{status: resp.StatusCode, err: fmt.Errorf("parse failed: %w", err)}
 	}
-	if env.Code != 0 {
-		return nil, &statusError{status: resp.StatusCode,
-			body: fmt.Sprintf("code=%d msg=%s", env.Code, env.Msg)}
+	rep := reply{status: resp.StatusCode, code: env.Code, msg: env.Msg, data: env.Data}
+	if resp.StatusCode >= 400 {
+		rep.err = fmt.Errorf("upstream status %d: %s", resp.StatusCode, string(raw))
 	}
-	return env.Data, nil
+	return rep
 }

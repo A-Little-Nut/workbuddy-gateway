@@ -54,8 +54,13 @@ type ledgerEntry struct {
 
 // accountOption is one entry of the account filter.
 type accountOption struct {
-	UID   string
+	UID string
+	// Label is what the selector shows: the nickname plus a short uid suffix.
+	// A full uid in the closed selector overflows the card, so only the first
+	// eight characters stay visible.
 	Label string
+	// Title carries the full uid for hover; the short form is display-only.
+	Title string
 }
 
 // fillCredits builds the credits page data. account is the raw ?account= value;
@@ -67,20 +72,30 @@ func (s *Server) fillCredits(data *page, account string) {
 	for _, st := range statuses {
 		data.Credit.Total += st.Credits
 		label := st.Nickname
+		short := shortUID(st.UID)
+		title := st.UID
 		if label == "" {
-			label = st.UID
+			label = short
+		} else {
+			label = fmt.Sprintf("%s · %s", label, short)
+			title = fmt.Sprintf("%s · %s", st.Nickname, st.UID)
 		}
-		if label != st.UID {
-			label = fmt.Sprintf("%s · %s", label, st.UID)
-		}
-		data.AccountOptions = append(data.AccountOptions, accountOption{UID: st.UID, Label: label})
+		data.AccountOptions = append(data.AccountOptions, accountOption{
+			UID: st.UID, Label: label, Title: title,
+		})
 	}
 	data.AccountFilter = account
 	if account != "" {
 		data.AccountLabel = account
+		data.AccountFilterTitle = account
 		if st, ok := statusByUID(statuses, account); ok && st.Nickname != "" {
 			data.AccountLabel = st.Nickname
+			data.AccountFilterTitle = fmt.Sprintf("%s · %s", st.Nickname, st.UID)
+		} else if ok {
+			data.AccountFilterTitle = st.UID
 		}
+	} else {
+		data.AccountFilterTitle = "全部账号"
 	}
 
 	if s.opts.Store == nil {
@@ -141,6 +156,15 @@ func (s *Server) fillCredits(data *page, account string) {
 	}
 	data.Ledger = visible
 	data.LedgerTotal = len(entries)
+}
+
+// shortUID is the display suffix of an account uid. Eight characters are enough
+// to tell accounts apart in the selector while staying inside the card.
+func shortUID(uid string) string {
+	if len(uid) > 8 {
+		return uid[:8]
+	}
+	return uid
 }
 
 // summarizeToday fills income/expense/net from today's movements, including a

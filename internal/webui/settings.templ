@@ -24,10 +24,10 @@ templ settingsContent(d SettingsPage) {
 			</div>
 			<div class="page-actions">
 				<button type="button" class="uk-btn uk-btn-default uk-btn-sm uk-btn-icon" uk-tooltip="title: 恢复默认; pos: bottom" aria-label="恢复默认" data-on-click="@post('/ui/settings/reset', {contentType: 'form', selector: '#settings-csrf'})">
-					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M3 12a9 9 0 1 0 2.6-6.4"/><path d="M3 3v6h6"/></svg>
+					<uk-icon icon="rotate-ccw" width="15" height="15" stroke-width="1.8"></uk-icon>
 				</button>
 				<button type="submit" form="settings-form" class="uk-btn uk-btn-primary uk-btn-sm uk-btn-icon" uk-tooltip="title: 保存到 config.json; pos: bottom" aria-label="保存">
-					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M4 4h11l5 5v11H4z"/><path d="M8 4v6h8"/><path d="M8 20v-6h8v6"/></svg>
+					<uk-icon icon="save" width="15" height="15" stroke-width="1.8"></uk-icon>
 				</button>
 			</div>
 		</div>
@@ -48,72 +48,6 @@ templ settingsContent(d SettingsPage) {
 		</dialog>
 
 		@settingsStyles()
-		<script>
-		/* Chip editing and the read-only prompt dialog. The listeners are
-		   delegated from the document because a successful save replaces the
-		   whole form, which would drop handlers bound to its elements. */
-		(function () {
-		  function parts(el) {
-		    var wrap = el.closest("[data-chip-box]");
-		    if (!wrap) return null;
-		    var box = document.getElementById(wrap.dataset.chipBox);
-		    var input = wrap.querySelector("[data-chip-input]");
-		    if (!box || !input) return null;
-		    return { box: box, input: input };
-		  }
-		  function addChip(el) {
-		    var found = parts(el);
-		    if (!found) return;
-		    var box = found.box, input = found.input;
-		    var v = (input.value || "").trim();
-		    if (!v) return;
-		    if (box.dataset.numeric === "1" && !/^\d{1,2}$/.test(v)) { input.value = ""; return; }
-		    var hidden = box.querySelectorAll('input[type="hidden"]');
-		    for (var i = 0; i < hidden.length; i++) {
-		      if (hidden[i].value === v) { input.value = ""; return; }
-		    }
-		    var empty = box.querySelector(".chip-empty");
-		    if (empty) empty.remove();
-		    var chip = document.createElement("span");
-		    chip.className = "chip";
-		    chip.appendChild(document.createTextNode(v));
-		    var field = document.createElement("input");
-		    field.type = "hidden";
-		    field.name = box.dataset.name;
-		    field.value = v;
-		    chip.appendChild(field);
-		    var x = document.createElement("button");
-		    x.type = "button";
-		    x.className = "chip-x";
-		    x.setAttribute("aria-label", "移除 " + v);
-		    x.setAttribute("data-remove-chip", "");
-		    x.textContent = "\u00d7";
-		    chip.appendChild(x);
-		    box.appendChild(chip);
-		    input.value = "";
-		    input.focus();
-		  }
-		  document.addEventListener("click", function (e) {
-		    var add = e.target.closest("[data-add-chip]");
-		    if (add) { addChip(add); return; }
-		    var rm = e.target.closest("[data-remove-chip]");
-		    if (rm) { var chip = rm.closest(".chip"); if (chip) chip.remove(); }
-		  });
-		  document.addEventListener("keydown", function (e) {
-		    if (e.key !== "Enter" || !e.target.matches("[data-chip-input]")) return;
-		    e.preventDefault();
-		    addChip(e.target);
-		  });
-		  window.wbShowSettingsPrompt = function () {
-		    var dlg = document.getElementById("settings-prompt");
-		    if (dlg && !dlg.open) dlg.showModal();
-		  };
-		  window.wbCloseSettingsPrompt = function () {
-		    var dlg = document.getElementById("settings-prompt");
-		    if (dlg && dlg.open) dlg.close();
-		  };
-		})();
-		</script>
 	</section>
 }
 
@@ -178,11 +112,16 @@ templ settingsRow(row settingRow) {
 			} else if row.Kind == "textarea" {
 				<textarea class="uk-textarea uk-form-small" name={ row.Field } rows="3" placeholder={ row.Placeholder } aria-label={ row.Name }>{ row.Value }</textarea>
 			} else if row.Kind == "select" {
-				<select class={ "uk-select uk-form-small", row.Width } name={ row.Field } aria-label={ row.Name }>
-					for _, o := range row.Options {
-						<option value={ o.Value } selected?={ o.Value == row.Value }>{ o.Label }</option>
-					}
-				</select>
+				<!-- Franken uk-select: its dropdown is a themed uk-dropdown layer
+				     instead of the browser's native option list, and its hidden
+				     input carries name/value into the settings form. -->
+				<uk-select class={ row.Width } name={ row.Field } value={ row.selectValue() } icon="chevron-down" aria-label={ row.Name } cls-custom="uk-input uk-form-small">
+					<select hidden>
+						for _, o := range row.Options {
+							<option value={ o.Value }>{ o.Label }</option>
+						}
+					</select>
+				</uk-select>
 			} else if row.Kind == "toggle" {
 				<label class="setting-switch">
 					<input type="checkbox" class="uk-toggle-switch uk-toggle-switch-primary" name={ row.Field } value="true" checked?={ row.Checked } aria-label={ row.Name }/>
@@ -211,12 +150,12 @@ templ settingsRow(row settingRow) {
 						<input class="uk-input uk-form-small" id={ row.ChipInputID } type="text" placeholder="模型 ID" aria-label={ row.AddLabel } data-chip-input/>
 					}
 					<button type="button" class="uk-btn uk-btn-default uk-btn-sm uk-btn-icon" aria-label={ row.AddLabel } data-add-chip>
-						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" width="15" height="15"><path d="M12 5v14M5 12h14"/></svg>
+						<uk-icon icon="plus" width="15" height="15" stroke-width="1.8"></uk-icon>
 					</button>
 				</div>
 			} else if row.Kind == "prompt" {
 				<button type="button" class="uk-btn uk-btn-default uk-btn-sm uk-btn-icon" aria-label={ row.Name } data-on-click="@get('/ui/settings/prompt')">
-					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.6"/></svg>
+					<uk-icon icon="eye" width="15" height="15" stroke-width="1.8"></uk-icon>
 				</button>
 			}
 		</div>

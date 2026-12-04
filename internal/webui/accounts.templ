@@ -21,8 +21,6 @@ templ accountsContent(d page) {
 	.acct-steps{justify-content:flex-start;margin:0 0 1rem;padding:0;list-style:none}
 	.acct-steps a{color:inherit}
 	.acct-foot{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;margin-top:1.1rem;padding-top:.9rem;border-top:1px solid hsl(var(--border))}
-	.acct-qr{display:flex;align-items:flex-start;gap:.85rem;margin-bottom:.85rem;padding:1rem;border-radius:var(--radius-sm);background:hsl(var(--muted));border:1px dashed hsl(var(--border))}
-	.acct-qr-badge{flex:none;display:grid;place-items:center;width:4.5rem;height:4.5rem;border-radius:10px;background:hsl(var(--card));border:1px solid hsl(var(--border));color:hsl(var(--muted-foreground));font-size:.72rem;line-height:1.25;text-align:center}
 	.acct-link{margin-top:.6rem;padding:.55rem .7rem;border-radius:8px;background:hsl(var(--muted));border:1px solid hsl(var(--border));word-break:break-all;font-family:var(--mono);font-size:.75rem}
 	.acct-status{margin-top:.85rem;min-height:1.5rem}
 	.acct-alert-slot{padding:0 1.25rem}
@@ -41,32 +39,15 @@ templ accountsContent(d page) {
 			</div>
 			<div class="page-actions">
 				<button type="button" class="uk-btn uk-btn-default uk-btn-sm uk-btn-icon" uk-tooltip="title: 刷新积分; pos: bottom" aria-label="刷新积分" data-on-click="@post('/ui/credits', {contentType: 'form', selector: '#accounts-csrf'})">
-					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+					<uk-icon icon="refresh-cw" width="15" height="15" stroke-width="1.8"></uk-icon>
 				</button>
 				<button type="button" class="uk-btn uk-btn-primary uk-btn-sm uk-btn-icon" uk-tooltip="title: 添加账号; pos: bottom" aria-label="添加账号" data-on-click="@get('/ui/accounts/new?realm=cn')">
-					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" width="15" height="15"><path d="M12 5v14M5 12h14"/></svg>
+					<uk-icon icon="plus" width="15" height="15" stroke-width="1.8"></uk-icon>
 				</button>
 			</div>
 		</div>
 
-		<div class="kpi-grid">
-			<div class="uk-card uk-card-default uk-card-body">
-				<div class="kpi-label">账号</div><div class="kpi-value" data-kpi="accounts">{ d.Overview.Total }</div>
-				<div class="kpi-sub">全部账号</div>
-			</div>
-			<div class="uk-card uk-card-default uk-card-body">
-				<div class="kpi-label">可用</div><div class="kpi-value t-ok">{ d.Overview.Ready }</div>
-				<div class="kpi-sub">可参与轮换</div>
-			</div>
-			<div class="uk-card uk-card-default uk-card-body">
-				<div class="kpi-label">冷却</div><div class="kpi-value t-warn">{ d.Overview.Cooling }</div>
-				<div class="kpi-sub">限流后等待恢复</div>
-			</div>
-			<div class="uk-card uk-card-default uk-card-body">
-				<div class="kpi-label">禁用</div><div class="kpi-value t-err">{ d.Overview.Disabled }</div>
-				<div class="kpi-sub">需重新登录</div>
-			</div>
-		</div>
+		@AccountsKPIs(d)
 
 		<div class="uk-card uk-card-default section-gap">
 			@AccountsAlert(d)
@@ -78,7 +59,9 @@ templ accountsContent(d page) {
 				<div class="uk-modal-dialog">
 					<div class="uk-modal-header">
 						<div class="uk-modal-title" id="add-account-title">添加账号</div>
-						<button type="button" class="uk-btn uk-btn-ghost uk-btn-sm uk-btn-icon" aria-label="关闭" onclick="wbCloseAdd()">✕</button>
+						<button type="button" class="uk-btn uk-btn-ghost uk-btn-sm uk-btn-icon" aria-label="关闭" onclick="wbCloseAdd()">
+							<uk-icon icon="x" width="15" height="15" stroke-width="1.8"></uk-icon>
+						</button>
 					</div>
 					<div class="acct-modal-body">
 						<div id="add-account-panel">@AddAccountStep1(d)</div>
@@ -87,22 +70,30 @@ templ accountsContent(d page) {
 			</div>
 		</dialog>
 
-		<script>
-		/* The dialog is native <dialog>; only opening and closing need JS. Everything
-		   that touches data is a Datastar action attribute on the markup. */
-		(function () {
-		  var dlg = document.getElementById("add-account");
-		  if (!dlg) return;
-		  window.wbShowAdd = function () {
-		    if (!dlg.open) dlg.showModal();
-		    dlg.focus({ preventScroll: true });
-		  };
-		  window.wbCloseAdd = function () {
-		    if (dlg.open) dlg.close();
-		  };
-		})();
-		</script>
 	</section>
+}
+
+// AccountsKPIs is the count strip. It is patched together with the table when a
+// sign-in lands, so the numbers above the table never disagree with its rows.
+templ AccountsKPIs(d page) {
+	<div id="accounts-kpis" class="kpi-grid">
+		<div class="uk-card uk-card-default uk-card-body">
+			<div class="kpi-label">账号</div><div class="kpi-value" data-kpi="accounts">{ d.Overview.Total }</div>
+			<div class="kpi-sub">全部账号</div>
+		</div>
+		<div class="uk-card uk-card-default uk-card-body">
+			<div class="kpi-label">可用</div><div class="kpi-value t-ok">{ d.Overview.Ready }</div>
+			<div class="kpi-sub">可参与轮换</div>
+		</div>
+		<div class="uk-card uk-card-default uk-card-body">
+			<div class="kpi-label">冷却</div><div class="kpi-value t-warn">{ d.Overview.Cooling }</div>
+			<div class="kpi-sub">限流后等待恢复</div>
+		</div>
+		<div class="uk-card uk-card-default uk-card-body">
+			<div class="kpi-label">禁用</div><div class="kpi-value t-err">{ d.Overview.Disabled }</div>
+			<div class="kpi-sub">需重新登录</div>
+		</div>
+	</div>
 }
 
 // AccountsAlert is the alert slot. It is patched on every action response, so a
@@ -168,25 +159,25 @@ templ AccountsTable(d page) {
 								<td>
 									<div class="row-actions">
 										<a class="uk-btn uk-btn-default uk-btn-xs uk-btn-icon" href={ "/ui/credits?account=" + st.UID } uk-tooltip="title: 查看流水; pos: top" aria-label="查看流水">
-											<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M8 6h12M8 12h12M8 18h12M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+											<uk-icon icon="list" width="15" height="15" stroke-width="1.8"></uk-icon>
 										</a>
 										if st.Cooling {
 											<button type="button" class="uk-btn uk-btn-default uk-btn-xs uk-btn-icon" uk-tooltip="title: 清除冷却; pos: top" aria-label="清除冷却" data-on-click={ "@post('/ui/accounts/" + st.UID + "/cooldown/clear', {contentType: 'form', selector: '#accounts-csrf'})" }>
-												<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg>
+												<uk-icon icon="rotate-ccw" width="15" height="15" stroke-width="1.8"></uk-icon>
 											</button>
 										}
 										if st.Disabled || st.ManualDisabled {
 											<button type="button" class="uk-btn uk-btn-default uk-btn-xs uk-btn-icon" uk-tooltip="title: 启用账号; pos: top" aria-label="启用账号" data-on-click={ "@post('/ui/accounts/" + st.UID + "/enable', {contentType: 'form', selector: '#accounts-csrf'})" }>
-												<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M12 3v9"/><path d="M6.5 6.5a8 8 0 1 0 11 0"/></svg>
+												<uk-icon icon="power" width="15" height="15" stroke-width="1.8"></uk-icon>
 											</button>
 										} else {
 											<button type="button" class="uk-btn uk-btn-destructive uk-btn-xs uk-btn-icon" uk-tooltip="title: 禁用账号; pos: top" aria-label="禁用账号" data-on-click={ "@post('/ui/accounts/" + st.UID + "/disable', {contentType: 'form', selector: '#accounts-csrf'})" }>
-												<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M12 3v9"/><path d="M6.5 6.5a8 8 0 1 0 11 0"/></svg>
+												<uk-icon icon="power" width="15" height="15" stroke-width="1.8"></uk-icon>
 											</button>
 										}
 										if needsRelogin(st) {
 											<button type="button" class="uk-btn uk-btn-default uk-btn-xs uk-btn-icon" uk-tooltip="title: 重新登录; pos: top" aria-label="重新登录" data-on-click={ "@get('/ui/accounts/new?realm=" + st.Realm + "')" }>
-												<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
+												<uk-icon icon="log-in" width="15" height="15" stroke-width="1.8"></uk-icon>
 											</button>
 										}
 									</div>
@@ -203,12 +194,12 @@ templ AccountsTable(d page) {
 		} else {
 			<div class="empty">
 				<div class="empty-icon">
-					<svg viewBox="0 0 16 16" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="5.5" r="2.6"/><path d="M2.6 13.4c.6-2.6 2.7-4 5.4-4s4.8 1.4 5.4 4"/></svg>
+					<uk-icon icon="user-round" width="22" height="22" stroke-width="1.4"></uk-icon>
 				</div>
 				<div class="card-title">还没有账号</div>
 				<p class="t-dim">用手机扫码，或在浏览器打开授权链接完成登录。</p>
 				<button type="button" class="uk-btn uk-btn-primary uk-btn-sm uk-btn-icon" uk-tooltip="title: 添加账号; pos: bottom" aria-label="添加账号" data-on-click="@get('/ui/accounts/new?realm=cn')">
-					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" width="15" height="15"><path d="M12 5v14M5 12h14"/></svg>
+					<uk-icon icon="plus" width="15" height="15" stroke-width="1.8"></uk-icon>
 				</button>
 			</div>
 		}
@@ -231,14 +222,15 @@ templ AddAccountStep1(d page) {
 			<input type="hidden" name="csrf" value={ d.CSRF }/>
 			<div class="field">
 				<label class="field-label" for="add-realm">区服</label>
-				<select id="add-realm" name="realm" class="uk-select uk-form-small">
-					<option value="cn" if d.Realm != "global" {
-						selected
-					}>国服 — codebuddy.cn</option>
-					<option value="global" if d.Realm == "global" {
-						selected
-					}>国际服 — workbuddy.ai</option>
-				</select>
+				<!-- Franken uk-select draws its own button and dropdown, so the
+				     expanded list follows the theme; its hidden input submits
+				     name=realm exactly like the native select did. -->
+				<uk-select id="add-realm" class="ctl-w-full" name="realm" value={ d.realmValue() } icon="chevron-down" drop="mode: click; pos: bottom-left; flip: false" cls-custom="uk-input uk-form-small">
+					<select hidden>
+						<option value="cn">国服 — codebuddy.cn</option>
+						<option value="global">国际服 — workbuddy.ai</option>
+					</select>
+				</uk-select>
 			</div>
 			<div class="acct-foot">
 				<button type="button" class="uk-btn uk-btn-ghost uk-btn-sm" onclick="wbCloseAdd()">取消</button>
@@ -255,7 +247,8 @@ templ AddAccountStep1Dialog(d page) {
 	<div data-on-load="wbShowAdd()">@AddAccountStep1(d)</div>
 }
 
-// AddAccountStep2 shows the authorisation link and the polling status slot.
+// AddAccountStep2 shows the QR code of the authorisation URL, the link itself
+// and the polling status slot.
 templ AddAccountStep2(d page) {
 	<div id="add-account-step2">
 		<ul class="uk-stepper uk-stepper-default uk-stepper-counter acct-steps">
@@ -264,35 +257,69 @@ templ AddAccountStep2(d page) {
 		</ul>
 		<p class="cell-sub" style="margin-bottom:.85rem">用手机扫码，或在浏览器打开授权链接；本页会自动检测结果。</p>
 		<div class="acct-qr">
-			<div class="acct-qr-badge">二维码<br/>未接入</div>
-			<div>
-				<div class="cell-main">二维码未接入</div>
-				<p class="cell-sub">本构建不含二维码编码实现（不新增依赖），因此这里不绘制二维码，也就不会给出任何伪造的码点；请用下面的授权链接完成登录。</p>
-			</div>
+			if qr := d.AuthQRImage(); qr != "" {
+				<img src={ templ.SafeURL(qr) } width="176" height="176" alt="授权二维码"/>
+				<div class="acct-qr-side">
+					<div class="cell-main">用手机扫码完成授权</div>
+					<p class="cell-sub">二维码内容就是下面的授权链接原文。扫码后在手机上确认，本页会自动检测结果。</p>
+					<a class="uk-btn uk-btn-default uk-btn-sm" href={ safeHref(d.AuthURL) } target="_blank" rel="noreferrer">
+						<uk-icon icon="external-link" width="15" height="15" stroke-width="1.8"></uk-icon>
+						在浏览器打开
+					</a>
+				</div>
+			} else {
+				<div class="acct-qr-side">
+					<div class="cell-main">二维码未能生成</div>
+					<p class="cell-sub">请直接使用下面的授权链接完成登录。</p>
+				</div>
+			}
 		</div>
-		<a class="uk-btn uk-btn-default uk-btn-sm" href={ safeHref(d.AuthURL) } target="_blank" rel="noreferrer">在浏览器打开授权链接</a>
 		<div class="acct-link">{ d.AuthURL }</div>
 		@AddLoginStatus(d)
+		<!-- One poll trigger and one timer for this sign-in. Both live outside
+		     #add-login-status on purpose: the status fragment is replaced on
+		     every poll, and a timer that had to be re-armed by the replacement
+		     stopped for good the first time a patch failed to apply. The timer
+		     reads data-state instead and stops itself on a terminal answer. -->
+		<span id="add-login-poll" hidden data-on-click={ "@get('/ui/accounts/new/" + d.State + "/status')" }></span>
+		<div hidden data-on-load="wbPollLogin()"></div>
 		<div class="acct-foot">
 			<button type="button" class="uk-btn uk-btn-ghost uk-btn-sm" data-on-click="@get('/ui/accounts/new')">返回</button>
-			<button type="button" class="uk-btn uk-btn-primary uk-btn-sm" onclick="wbCloseAdd()">完成</button>
+			<!-- Closing is not finishing: wbFinishAdd reads the state the server
+			     last rendered and refuses to close while the sign-in is pending. -->
+			<button type="button" class="uk-btn uk-btn-primary uk-btn-sm" onclick="wbFinishAdd()">完成</button>
 		</div>
 	</div>
 }
 
-// AddLoginStatus is the polling status. The waiting state keeps the interval on
-// the element the server replaces, so polling continues; the terminal states
-// drop it, which is how the loop stops.
+// AddLoginStatus is the dialog's status slot. A terminal answer stops the
+// client timer by its data-state alone: "added" closes the dialog and leaves the
+// refreshed table behind, "failed" and "expired" name the reason and offer a
+// fresh start. The upstream call itself is made by the server-side loop, so this
+// only renders what the registry recorded.
 templ AddLoginStatus(d page) {
-	if d.Added {
-		<div id="add-login-status" class="acct-status">
-			<div class="uk-alert"><div class="uk-alert-title">账号 { d.UID } 已添加</div><p class="cell-sub">账号池同步后就会出现在上面的列表里。</p></div>
+	switch d.LoginStatus {
+	case loginAdded:
+		<div id="add-login-status" class="acct-status" data-state="added" data-on-load="wbLoginDone()">
+			<div class="uk-alert"><div class="uk-alert-title">账号 { d.UID } 已添加</div><p class="cell-sub">账号池已同步，上面的列表里就有这个账号。</p></div>
 		</div>
-	} else if d.Error != "" {
-		<div id="add-login-status" class="acct-status">
-			<div class="uk-alert uk-alert-destructive"><div class="uk-alert-title">登录失败</div><p class="cell-sub">{ d.Error }</p></div>
+	case loginFailed, loginExpired:
+		<div id="add-login-status" class="acct-status" data-state={ d.LoginStatus }>
+			<div class="uk-alert uk-alert-destructive">
+				if d.LoginStatus == loginExpired {
+					<div class="uk-alert-title">登录已过期</div>
+				} else {
+					<div class="uk-alert-title">登录失败</div>
+				}
+				<p class="cell-sub">{ d.Error }</p>
+				<div class="acct-foot">
+					<button type="button" class="uk-btn uk-btn-primary uk-btn-sm" data-on-click={ "@get('/ui/accounts/new?realm=" + d.Realm + "')" }>重新开始</button>
+				</div>
+			</div>
 		</div>
-	} else {
-		<div id="add-login-status" class="acct-status" data-on-interval__duration.2s={ "@get('/ui/accounts/new/" + d.State + "/status')" }><span class="cell-sub">等待浏览器确认…</span></div>
+	default:
+		<div id="add-login-status" class="acct-status" data-state="pending">
+			<span class="cell-sub">等待浏览器确认…</span>
+		</div>
 	}
 }

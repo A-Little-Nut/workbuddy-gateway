@@ -17,16 +17,16 @@ templ creditsContent(d page) {
 				<p>余额采样与收支流水 · 按余额采样推算，非上游账单</p>
 			</div>
 			<div class="page-actions">
-				<select class="uk-select uk-form-small" style="width:12rem" aria-label="按账号筛选" data-on-change="@get('/ui/credits?account=' + encodeURIComponent(evt.target.value))">
-					<option value="" if d.AccountFilter == "" {
-						selected
-					}>全部账号</option>
-					for _, opt := range d.AccountOptions {
-						<option value={ opt.UID } if opt.UID == d.AccountFilter {
-							selected
-						}>{ opt.Label }</option>
-					}
-				</select>
+				<!-- uk-select emits uk-select:input, which the shell's shim re-emits as
+				     a bubbling change event; the value rides in evt.detail. -->
+				<uk-select name="account" value={ d.AccountFilter } icon="chevron-down" style="width:12rem;max-width:100%" title={ d.AccountFilterTitle } aria-label="按账号筛选" cls-custom="uk-input uk-form-small" data-on-change="@get('/ui/credits?account=' + encodeURIComponent(evt.detail ? evt.detail.value : ''))">
+					<select hidden>
+						<option value="">全部账号</option>
+						for _, opt := range d.AccountOptions {
+							<option value={ opt.UID } title={ opt.Title }>{ opt.Label }</option>
+						}
+					</select>
+				</uk-select>
 			</div>
 		</div>
 
@@ -75,7 +75,7 @@ templ CreditsLedger(d page) {
 		if d.LedgerEmpty != "" {
 			<div class="empty">
 				<div class="empty-icon">
-					<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v10M15.5 9.2h-5a2.2 2.2 0 0 0 0 4.4h3a2.2 2.2 0 0 1 0 4.4h-5"/></svg>
+					<uk-icon icon="circle-dollar-sign" width="22" height="22" stroke-width="1.4"></uk-icon>
 				</div>
 				<div class="card-title">{ d.LedgerEmpty }</div>
 				<p class="t-dim">{ d.LedgerDetail }</p>

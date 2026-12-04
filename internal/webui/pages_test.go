@@ -75,7 +75,8 @@ func modelCatalogue(ids ...string) string {
 	quoted := make([]string, 0, len(ids))
 	for _, id := range ids {
 		entries = append(entries, fmt.Sprintf(
-			`{"id":%q,"credits":"1.5x","maxInputTokens":128000,"maxOutputTokens":8192}`, id))
+			`{"id":%q,"credits":"1.5x","maxInputTokens":128000,"maxOutputTokens":8192,`+
+				`"reasoning":{"defaultEffort":"high","supportedEfforts":["low","medium","high"]}}`, id))
 		quoted = append(quoted, fmt.Sprintf("%q", id))
 	}
 	return fmt.Sprintf(`{"code":0,"data":{"models":[%s],"agents":[{"name":"cli","models":[%s]}]}}`,
@@ -165,15 +166,14 @@ func TestModelsPageRendersRowsAndAvailability(t *testing.T) {
 		"1 / 4 可用",
 		"×1.5",
 		`data-on-click="@get('/ui/models/avail?model=deepseek-v4-flash')"`,
+		// The catalogue metadata must reach the table, not just the matrix.
+		`<td class="num" title="上下文窗口 128,000 tokens">128,000</td>`,
+		`<td class="num" title="最大输出 8,192 tokens">8,192</td>`,
+		`<td class="cell-sub nowrap" title="low · medium · high">low · medium · high</td>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("models page missing %q", want)
 		}
-	}
-	// Context window, max output and thinking tiers are absent from the matrix,
-	// so the page must show the em dash rather than invented numbers.
-	if n := strings.Count(body, ">—</td>"); n < 6 {
-		t.Fatalf("rendered %d em-dash cells, want at least 6", n)
 	}
 }
 
@@ -445,8 +445,10 @@ func TestCreditsAccountFilterReturnsFragmentOnly(t *testing.T) {
 	}
 
 	// A plain GET with the same query still renders the full page, preselected.
+	// The dropdown is a Franken <uk-select>, so the selection rides on the host's
+	// value attribute and the component shows the matching option text.
 	page := get(t, s, "/ui/credits?account=acc-2", cookie).Body.String()
-	if !strings.Contains(page, `<option value="acc-2" selected>`) {
+	if !strings.Contains(page, `name="account" value="acc-2"`) {
 		t.Fatal("full page did not preselect the filtered account")
 	}
 	if got := strings.Count(page, `class="cell-main"`); got != 1 {

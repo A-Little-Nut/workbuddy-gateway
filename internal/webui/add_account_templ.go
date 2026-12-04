@@ -93,7 +93,20 @@ func addAccountContent(d page) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "\"> <select class=\"uk-select uk-form-small\" name=\"realm\" aria-label=\"Account realm\"><option value=\"cn\">CN — codebuddy.cn</option> <option value=\"global\">Global — workbuddy.ai</option></select> <button class=\"uk-btn uk-btn-primary\" type=\"submit\">Start sign-in</button> <a class=\"uk-btn uk-btn-ghost uk-btn-sm\" href=\"/ui\">Cancel</a></form></div></section>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "\"> <uk-select class=\"ctl-w-full\" name=\"realm\" value=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var5 string
+		templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(d.realmValue()).Resolve(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/add_account.templ`, Line: 30, Col: 69}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "\" icon=\"chevron-down\" aria-label=\"Account realm\" cls-custom=\"uk-input uk-form-small\"><select hidden><option value=\"cn\">CN — codebuddy.cn</option> <option value=\"global\">Global — workbuddy.ai</option></select></uk-select> <button class=\"uk-btn uk-btn-primary\" type=\"submit\">Start sign-in</button> <a class=\"uk-btn uk-btn-ghost uk-btn-sm\" href=\"/ui\">Cancel</a></form></div></section>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

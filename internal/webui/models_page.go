@@ -41,12 +41,15 @@ type modelAccount struct {
 	Class string
 }
 
-// modelRow is one table row. Context, max output and thinking tiers have no
-// field in upstream.ModelUsage yet, so the template renders an em dash for
-// them; nothing is guessed here.
+// modelRow is one table row. The catalogue metadata travels with the matrix
+// row; a value the upstream did not report stays zero and the template renders
+// an em dash instead of a guess.
 type modelRow struct {
 	Model          string
 	Vendor         string
+	ContextWindow  int64
+	MaxOutput      int64
+	Efforts        []string
 	Multiplier     float64
 	AvailableCount int
 	Total          int
@@ -252,6 +255,9 @@ func buildModelRows(res *upstream.ModelMatrixResult, statuses []pool.Status) []m
 		row := modelRow{
 			Model:          usage.Model,
 			Vendor:         usage.Vendor,
+			ContextWindow:  usage.ContextWindow,
+			MaxOutput:      usage.MaxOutput,
+			Efforts:        usage.Efforts,
 			Multiplier:     usage.Multiplier,
 			AvailableCount: len(usage.Available),
 			Total:          len(usage.Available) + len(usage.Missing),
@@ -323,4 +329,23 @@ func modelAccountName(st pool.Status, uid string) string {
 		return st.Nickname
 	}
 	return uid
+}
+
+// formatTokens renders a token count with thousands separators. Zero means the
+// catalogue did not report the field, so it stays an em dash rather than
+// pretending the model has no context window.
+func formatTokens(v int64) string {
+	if v <= 0 {
+		return "—"
+	}
+	return formatAmount(v)
+}
+
+// formatEfforts renders the accepted thinking levels as one line. An empty list
+// is shown as an em dash; a single level is rendered as-is.
+func formatEfforts(efforts []string) string {
+	if len(efforts) == 0 {
+		return "—"
+	}
+	return strings.Join(efforts, " · ")
 }

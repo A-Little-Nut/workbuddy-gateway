@@ -23,8 +23,21 @@ templ loginWaitContent(d page) {
 			</div>
 		</div>
 		<div class="uk-card uk-card-default uk-card-body wait-card">
+			<div class="acct-qr">
+				if qr := d.AuthQRImage(); qr != "" {
+					<img src={ templ.SafeURL(qr) } width="176" height="176" alt="授权二维码"/>
+					<div class="acct-qr-side">
+						<div class="cell-main">用手机扫码完成授权</div>
+						<p class="cell-sub">二维码内容就是下面的授权链接原文。</p>
+					</div>
+				}
+			</div>
 			<a class="wait-link" href={ safeHref(d.AuthURL) } target="_blank" rel="noreferrer">{ d.AuthURL }</a>
 			@LoginStatus(d)
+			<!-- Same two pieces the dialog uses: one trigger, one timer, both
+			     outside the swapped status slot (see wbPollLogin in the shell). -->
+			<span id="add-login-poll" hidden data-on-click={ "@get('" + d.statusPollURL() + "')" }></span>
+			<div hidden data-on-load="wbPollLogin()"></div>
 			<a class="uk-btn uk-btn-ghost uk-btn-sm wait-foot" href="/ui">Back to accounts</a>
 		</div>
 	</section>
@@ -32,20 +45,22 @@ templ loginWaitContent(d page) {
 
 // LoginStatus is the polling fragment: the status endpoint renders it for a
 // non-Datastar caller and Datastar patches it into #add-login-status for the
-// add-account dialog. The waiting state carries the 2s poll so the replacement
-// fragment keeps polling until the sign-in lands or fails; the two texts are the
-// ones the old login_status template used for the first paint and for a poll.
+// add-account dialog. The waiting state is what keeps the client timer alive
+// (wbPollLogin stops on anything that is not pending); the upstream call itself
+// happens on the server.
 templ LoginStatus(d page) {
-	if d.Added {
-		<div id="add-login-status" class="acct-status">
+	switch d.LoginStatus {
+	case loginAdded:
+		<div id="add-login-status" class="acct-status" data-state="added">
 			<div class="uk-alert"><div class="uk-alert-title">Account { d.UID } added. It joins the pool within a few seconds.</div></div>
 		</div>
-	} else if d.Error != "" {
-		<div id="add-login-status" class="acct-status">
+	case loginFailed, loginExpired:
+		<div id="add-login-status" class="acct-status" data-state={ d.LoginStatus }>
 			<div class="uk-alert uk-alert-destructive"><div class="uk-alert-title">{ d.Error }</div></div>
+			<a class="uk-btn uk-btn-primary uk-btn-sm wait-foot" href="/ui/accounts/new">重新开始</a>
 		</div>
-	} else {
-		<div id="add-login-status" class="acct-status" data-on-interval__duration.2s={ "@get('" + d.statusPollURL() + "')" }>
+	default:
+		<div id="add-login-status" class="acct-status" data-state="pending">
 			if d.Waiting {
 				<span class="cell-sub">waiting for the browser…</span>
 			} else {

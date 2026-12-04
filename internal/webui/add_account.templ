@@ -27,10 +27,12 @@ templ addAccountContent(d page) {
 			}
 			<form method="post" action="/ui/accounts/new" class="fallback-form">
 				<input type="hidden" name="csrf" value={ d.CSRF }/>
-				<select class="uk-select uk-form-small" name="realm" aria-label="Account realm">
-					<option value="cn">CN — codebuddy.cn</option>
-					<option value="global">Global — workbuddy.ai</option>
-				</select>
+				<uk-select class="ctl-w-full" name="realm" value={ d.realmValue() } icon="chevron-down" aria-label="Account realm" cls-custom="uk-input uk-form-small">
+					<select hidden>
+						<option value="cn">CN — codebuddy.cn</option>
+						<option value="global">Global — workbuddy.ai</option>
+					</select>
+				</uk-select>
 				<button class="uk-btn uk-btn-primary" type="submit">Start sign-in</button>
 				<a class="uk-btn uk-btn-ghost uk-btn-sm" href="/ui">Cancel</a>
 			</form>

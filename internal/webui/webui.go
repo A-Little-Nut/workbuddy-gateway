@@ -68,6 +68,14 @@ type Options struct {
 	ConfigPath string
 	// Login drives the device-code sign-in.
 	Login *accountlogin.Service
+	// LoginPollInterval overrides how often the server-side sign-in poll loop
+	// asks upstream for the token. Production leaves it zero (two seconds);
+	// tests shorten it.
+	LoginPollInterval time.Duration
+	// LoginTimeout overrides how long one sign-in may stay pending. Production
+	// leaves it zero (fifteen minutes); tests shorten it to reach the expiry
+	// branch without waiting.
+	LoginTimeout time.Duration
 	// AuthDir is where a completed sign-in writes its credential file.
 	AuthDir      string
 	PasswordHash string
@@ -84,7 +92,11 @@ type Server struct {
 	mux     *http.ServeMux
 	now     func() time.Time
 	franken http.Handler
-	logins  *sync.Map
+
+	// signIns is the sign-in state machine. It owns the server-side poll loop,
+	// the one credential write per state, and the retention window the status
+	// endpoint answers from, so the HTTP layer below only renders answers.
+	signIns *accountlogin.SignIns
 
 	// models is the 60-second matrix cache shared by the model page and its
 	// availability dialog.
@@ -129,15 +141,47 @@ func New(opts Options) (*Server, error) {
 		opts: opts,
 		mux:  http.NewServeMux(),
 		now:  opts.Now,
-		// Pending sign-ins are keyed by upstream state; the map must exist
-		// before the first sign-in starts (a nil sync.Map panics on Store).
-		logins: &sync.Map{},
 		franken: http.StripPrefix("/ui/assets/franken/",
 			http.FileServerFS(frankenFS)),
 	}
+	s.signIns = newSignIns(opts, func(accountlogin.Result, string) { s.syncPool() })
 	s.routes()
 	s.startSampler()
 	return s, nil
+}
+
+// newSignIns builds the sign-in state machine for this server. The registry
+// outlives every request but not the process: a restart drops the states, and a
+// status query for one then answers expired, which is what the dialog says when
+// the operator restarts a sign-in.
+func newSignIns(opts Options, onSaved accountlogin.SavedFunc) *accountlogin.SignIns {
+	interval := opts.LoginPollInterval
+	if interval <= 0 {
+		interval = accountlogin.DefaultInterval
+	}
+	timeout := opts.LoginTimeout
+	if timeout <= 0 {
+		timeout = loginPollTimeout
+	}
+	var poll accountlogin.PollFunc
+	if opts.Login != nil {
+		poll = opts.Login.Poll
+	}
+	authDir := opts.AuthDir
+	return accountlogin.NewSignIns(accountlogin.SignInsOptions{
+		Poll:     poll,
+		OnSaved:  onSaved,
+		Interval: interval,
+		Timeout:  timeout,
+		Keep:     accountlogin.DefaultKeep,
+		Now:      opts.Now,
+		Save: func(res accountlogin.Result) (string, error) {
+			if authDir == "" {
+				return "", errors.New("auth dir is not configured")
+			}
+			return accountlogin.Save(authDir, res)
+		},
+	})
 }
 
 func (s *Server) routes() {
@@ -252,6 +296,14 @@ func (s *Server) currentSession(r *http.Request) (session, bool) {
 func (s *Server) requireSession(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.currentSession(r); !ok {
+			// A fragment request cannot be answered with the login document:
+			// the caller is waiting for patch events and would either discard
+			// the page or hang on a half-navigated view. The 401 tells the
+			// client to leave the partial flow and load /ui/login in full.
+			if wantsDatastar(r) {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
 			return
 		}
@@ -268,15 +320,19 @@ type view struct {
 	// without a builder: it renders its own document from the configuration in
 	// effect and returns before the builder is reached.
 	build func(page) templ.Component
+	// content renders only the body the shell's <main> holds. Partial
+	// navigation patches that slot, so the sidebar, header and theme survive
+	// the switch.
+	content func(page) templ.Component
 }
 
 // views is the closed set behind /ui/{view}; anything else is a 404.
 var views = map[string]view{
-	"overview": {title: "总览", build: OverviewPage},
-	"accounts": {title: "账号", build: AccountsPage},
-	"models":   {title: "模型", build: ModelsPage},
-	"tasks":    {title: "任务", build: TasksPage},
-	"credits":  {title: "积分", build: CreditsPage},
+	"overview": {title: "总览", build: OverviewPage, content: overviewContent},
+	"accounts": {title: "账号", build: AccountsPage, content: accountsContent},
+	"models":   {title: "模型", build: ModelsPage, content: modelsContent},
+	"tasks":    {title: "任务", build: TasksPage, content: tasksContent},
+	"credits":  {title: "积分", build: CreditsPage, content: creditsContent},
 	// Settings renders its own document from the configuration in effect, so it
 	// carries no builder: viewPage dispatches it to SettingsPageView directly.
 	"settings": {title: "设置"},
@@ -319,10 +375,13 @@ type page struct {
 	Counts   pool.Counts
 	Accounts []pool.Status
 	Waiting  bool
-	Added    bool
 	UID      string
 	AuthURL  string
 	State    string
+	// LoginStatus is the sign-in state machine's answer for State: pending,
+	// added, failed or expired. It is the one field the status fragments branch
+	// on; Error carries the reason for the two failure states.
+	LoginStatus string
 	// Realm preselects the region picker in the add-account dialog.
 	Realm string
 
@@ -338,14 +397,17 @@ type page struct {
 	ModelError string
 
 	// Credits page.
-	Credit         creditSummary
-	Ledger         []ledgerEntry
-	LedgerTotal    int
-	LedgerEmpty    string
-	LedgerDetail   string
-	AccountFilter  string
-	AccountLabel   string
-	AccountOptions []accountOption
+	Credit        creditSummary
+	Ledger        []ledgerEntry
+	LedgerTotal   int
+	LedgerEmpty   string
+	LedgerDetail  string
+	AccountFilter string
+	AccountLabel  string
+	// AccountFilterTitle carries the full uid of the selected filter; the
+	// selector's visible text only shows its first eight characters.
+	AccountFilterTitle string
+	AccountOptions     []accountOption
 
 	// Tasks page: cards, the two record tables and the settings dialog.
 	TaskCards         []taskCard
@@ -433,16 +495,32 @@ func (s *Server) viewPage(w http.ResponseWriter, r *http.Request) {
 	case "credits":
 		account := strings.TrimSpace(r.URL.Query().Get("account"))
 		s.fillCredits(&data, account)
-		if wantsDatastar(r) {
+		// The account filter is the one in-page Datastar action that addresses
+		// a page route: it carries ?account= and keeps its ledger-only patch.
+		// A navigation never carries that parameter.
+		if wantsDatastar(r) && r.URL.Query().Has("account") {
 			s.patchCredits(w, data)
 			return
 		}
 	case "tasks":
 		s.fillTasks(&data)
 	case "settings":
-		// Settings renders the whole document itself, from the configuration in
-		// effect, so it returns before the builder below is reached.
+		// Settings renders its own document from the configuration in effect,
+		// so it returns before the builder below is reached. A navigation still
+		// gets only the settings body, rendered from the same configuration.
+		if wantsDatastar(r) {
+			sp := s.settingsPage(r, s.configNow(), "", "")
+			s.patchView(w, sp.Shell, settingsContent(sp))
+			return
+		}
 		s.renderSettingsPage(w, r, s.configNow(), "", "")
+		return
+	}
+	// A Datastar request to a page route is a sidebar navigation: answer with
+	// the main slot and the sidebar, never with a document. Plain GETs — the
+	// first load, a refresh, a direct URL — keep the whole-page path below.
+	if wantsDatastar(r) && v.content != nil {
+		s.patchView(w, data.shellData(), v.content(data))
 		return
 	}
 	if v.build != nil {
@@ -452,6 +530,34 @@ func (s *Server) viewPage(w http.ResponseWriter, r *http.Request) {
 	// Unreachable while every view except settings carries a builder, but a
 	// view added without one is a wiring bug, not a page.
 	http.NotFound(w, r)
+}
+
+// patchView answers a sidebar navigation with patch events: the page body goes
+// into #main and the sidebar is re-rendered so exactly one entry stays active.
+// The sidebar element also carries the view name, the path and the document
+// title, which is what the client pushes into history and document.title. No
+// document is sent, so the theme, the sidebar markup and every global helper
+// survive the switch — a white flash needs a document replacement, and this
+// path never performs one.
+func (s *Server) patchView(w http.ResponseWriter, d ShellData, body templ.Component) {
+	nav, err := fragment(navList(d))
+	if err != nil {
+		log.Printf("ERR: [ui] render nav: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	content, err := fragment(body)
+	if err != nil {
+		log.Printf("ERR: [ui] render %s: %v", d.View, err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	sse := newSSE(w)
+	// Morph, not replace: the sidebar links keep their Datastar handlers, so a
+	// second click works even before the mutation observer has processed the
+	// patch. Only the active class and the data-* state actually change.
+	sse.mergeFragments("#nav", "morph", nav)
+	sse.mergeFragments("#main", "inner", content)
 }
 
 func (s *Server) loginForm(w http.ResponseWriter, r *http.Request) {
@@ -613,15 +719,12 @@ func (s *Server) checkCSRF(r *http.Request) bool {
 
 // ---- template helpers -------------------------------------------------
 
+// formatCredits prints a balance with thousands separators. Balances are read
+// and compared across pages, so abbreviation ("3.6K") is never used: the same
+// number must read the same on the account table, the overview KPI and the
+// credits page. Grouping lives in formatAmount so there is one implementation.
 func formatCredits(v int64) string {
-	switch {
-	case v >= 1_000_000:
-		return fmt.Sprintf("%.1fM", float64(v)/1_000_000)
-	case v >= 1_000:
-		return fmt.Sprintf("%.1fk", float64(v)/1_000)
-	default:
-		return strconv.FormatInt(v, 10)
-	}
+	return formatAmount(v)
 }
 
 func formatDuration(d time.Duration) string {
@@ -747,6 +850,15 @@ func realmLabel(realm string) string {
 	default:
 		return realm
 	}
+}
+
+// realmValue is the realm the add-account picker starts on: anything that is not
+// the global realm falls back to CN, which is what the Start call does too.
+func (d page) realmValue() string {
+	if d.Realm == auth.RealmGlobal {
+		return auth.RealmGlobal
+	}
+	return auth.RealmCN
 }
 
 // safeHref applies the URL filter html/template put on a dynamic href. templ

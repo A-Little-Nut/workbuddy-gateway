@@ -55,7 +55,7 @@ func TestShellHighlightsCurrentView(t *testing.T) {
 	if n := strings.Count(got, `class="uk-active"`); n != 1 {
 		t.Fatalf("active entries = %d, want 1", n)
 	}
-	if !strings.Contains(got, `<li class="uk-active"><a href="/ui/credits" aria-current="page">`) {
+	if !strings.Contains(got, `<li class="uk-active"><a href="/ui/credits" aria-current="page"`) {
 		t.Fatal("the active entry is not the requested view")
 	}
 	if n := strings.Count(got, `aria-current="page"`); n != 1 {

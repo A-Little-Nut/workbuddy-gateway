@@ -24,21 +24,40 @@ import (
 // can drive the clock or stub the account-login service.
 func newAccountsServer(t *testing.T, p *pool.Pool, login *accountlogin.Service, authDir string) *Server {
 	t.Helper()
+	// A long interval keeps the sign-in poll loop out of tests that only render
+	// the dialog; the flow tests pass a short one instead.
+	return newAccountsServerFull(t, p, login, authDir, time.Hour)
+}
+
+// newAccountsServerFull is newAccountsServer with the sign-in poll interval
+// chosen by the caller.
+func newAccountsServerFull(t *testing.T, p *pool.Pool, login *accountlogin.Service, authDir string, poll time.Duration) *Server {
+	t.Helper()
+	return newAccountsServerLogin(t, p, login, authDir, poll, 0)
+}
+
+// newAccountsServerLogin also pins the sign-in timeout, so the expiry branch can
+// be reached without waiting fifteen minutes.
+func newAccountsServerLogin(t *testing.T, p *pool.Pool, login *accountlogin.Service, authDir string, poll, timeout time.Duration) *Server {
+	t.Helper()
 	hash, err := config.HashPassword("secret-pw")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s, err := New(Options{
-		Pool:         p,
-		Login:        login,
-		AuthDir:      authDir,
-		PasswordHash: hash,
-		SessionTTL:   time.Hour,
-		Secret:       []byte("0123456789abcdef0123456789abcdef"),
+		Pool:              p,
+		Login:             login,
+		LoginPollInterval: poll,
+		LoginTimeout:      timeout,
+		AuthDir:           authDir,
+		PasswordHash:      hash,
+		SessionTTL:        time.Hour,
+		Secret:            []byte("0123456789abcdef0123456789abcdef"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 
@@ -437,8 +456,9 @@ func TestAddAccountStepOnePreselectsRealm(t *testing.T) {
 	frag = decodeHTML(frag)
 	for _, want := range []string{
 		`data-on-load="wbShowAdd()"`,
-		`name="realm"`,
-		`value="global" selected`,
+		`name="realm" value="global"`,
+		`<uk-select`,
+		`icon="chevron-down"`,
 		`name="csrf"`,
 		`data-on-submit="@post('/ui/accounts/new'`,
 		"开始登录",
@@ -511,7 +531,9 @@ func TestAddAccountStepTwoFiltersHostileAuthURL(t *testing.T) {
 	}
 }
 
-func TestAddAccountStepTwoShowsLinkNotFakeQR(t *testing.T) {
+// Step two must hand out a scannable code: the phone approves the sign-in, and
+// without the QR the operator has no way to complete it from the dialog.
+func TestAddAccountStepTwoShowsQRAndLink(t *testing.T) {
 	s := newAccountsServer(t, newPool(time.Now), stubLogin(t), t.TempDir())
 	cookie := login(t, s)
 	sess, _ := s.parseSession(cookie.Value)
@@ -522,20 +544,26 @@ func TestAddAccountStepTwoShowsLinkNotFakeQR(t *testing.T) {
 	frag = decodeHTML(frag)
 	for _, want := range []string{
 		"add-account-step2",
-		"二维码未接入",
-		"不新增依赖",
+		`<img src="data:image/png;base64,`,
+		`alt="授权二维码"`,
 		"https://example.test/auth?state=st-1",
 		`href="https://example.test/auth?state=st-1"`,
-		`data-on-interval__duration.2s="@get('/ui/accounts/new/st-1/status')"`,
+		"在浏览器打开",
+		`data-state="pending"`,
+		`data-on-load="wbPollLogin()"`,
+		`data-on-click="@get('/ui/accounts/new/st-1/status')"`,
 		"完成",
 	} {
 		if !strings.Contains(frag, want) {
 			t.Fatalf("step two missing %q", want)
 		}
 	}
-	// No QR bitmap is invented: the step carries no image at all.
-	if strings.Contains(frag, "<svg") || strings.Contains(frag, "<img") {
-		t.Fatal("step two fabricated a QR image")
+	// Icons come from the uk-icon component; no hand-written SVG may remain.
+	if strings.Contains(frag, "<svg") {
+		t.Fatal("step two carries a hand-written svg")
+	}
+	if strings.Contains(frag, "二维码未接入") {
+		t.Fatal("step two still claims the QR is missing")
 	}
 	if strings.Contains(frag, "add-account-step1") {
 		t.Fatal("step two still contains step one")
@@ -547,8 +575,20 @@ func TestAddAccountStatusKeepsPolling(t *testing.T) {
 	cookie := login(t, s)
 	sess, _ := s.parseSession(cookie.Value)
 
+	// Step two arms the client timer once: the trigger and the data-on-load hook
+	// live outside #add-login-status, so replacing the status slot on every poll
+	// cannot re-arm or disarm it.
 	rec := postDatastar(t, s, cookie, "/ui/accounts/new", url.Values{"csrf": {sess.csrf}, "realm": {"cn"}})
-	assertSSEResponse(t, rec)
+	step2 := decodeHTML(patchFor(t, assertSSEResponse(t, rec), "#add-account-panel").fields["fragments"])
+	for _, want := range []string{
+		`id="add-login-poll"`,
+		`data-on-click="@get('/ui/accounts/new/st-1/status')"`,
+		`data-on-load="wbPollLogin()"`,
+	} {
+		if !strings.Contains(step2, want) {
+			t.Fatalf("step two lost its poller (%q missing): %s", want, step2)
+		}
+	}
 
 	rec = getDatastar(t, s, cookie, "/ui/accounts/new/st-1/status")
 	events := assertSSEResponse(t, rec)
@@ -556,12 +596,21 @@ func TestAddAccountStatusKeepsPolling(t *testing.T) {
 	if status.fields["mergeMode"] != "outer" {
 		t.Fatalf("merge mode = %q, want outer", status.fields["mergeMode"])
 	}
-	frag := status.fields["fragments"]
+	frag := decodeHTML(status.fields["fragments"])
 	if !strings.Contains(frag, "等待浏览器确认…") {
 		t.Fatalf("waiting state missing: %s", frag)
 	}
-	if !strings.Contains(frag, "data-on-interval__duration.2s") {
-		t.Fatal("waiting state stopped polling")
+	if !strings.Contains(frag, `data-state="pending"`) {
+		t.Fatalf("waiting state lost its state marker: %s", frag)
+	}
+	// The swapped slot carries the state and nothing else: a timer inside it
+	// would either be re-armed by a patch (the old, fragile design) or lost when
+	// a patch failed.
+	if strings.Contains(frag, "wbPollLogin") || strings.Contains(frag, "add-login-poll") {
+		t.Fatalf("status slot carries the poller, it must not: %s", frag)
+	}
+	if strings.Contains(frag, "data-on-interval") {
+		t.Fatal("waiting state still uses an interval attribute")
 	}
 }
 
@@ -571,11 +620,22 @@ func TestAddAccountStatusExpired(t *testing.T) {
 
 	rec := getDatastar(t, s, cookie, "/ui/accounts/new/gone/status")
 	events := assertSSEResponse(t, rec)
-	frag := patchFor(t, events, "#add-login-status").fields["fragments"]
+	frag := decodeHTML(patchFor(t, events, "#add-login-status").fields["fragments"])
 	if !strings.Contains(frag, "这次登录已过期") {
 		t.Fatalf("expired state missing: %s", frag)
 	}
-	if strings.Contains(frag, "data-on-interval") {
+	if strings.Contains(frag, "wbPollLogin") || strings.Contains(frag, "add-login-poll") {
 		t.Fatal("terminal state kept polling")
+	}
+	// An unknown state is "expired", never "failed": the operator cannot fix a
+	// failure they did not cause, only start again.
+	if !strings.Contains(frag, `data-state="expired"`) {
+		t.Fatalf("unknown state lost its expired marker: %s", frag)
+	}
+	if strings.Contains(frag, `data-state="failed"`) {
+		t.Fatalf("unknown state still renders as a failure: %s", frag)
+	}
+	if !strings.Contains(frag, "重新开始") {
+		t.Fatalf("expired state offers no restart: %s", frag)
 	}
 }

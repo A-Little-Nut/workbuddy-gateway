@@ -318,9 +318,7 @@ func TestFallbackPagesStillRender(t *testing.T) {
 
 	// A pending sign-in renders the waiting page. Its status slot polls the same
 	// URL the old page polled, now through Datastar instead of htmx.
-	s.loginStore().Store("state-1", &pendingLogin{
-		realm: auth.RealmCN, authURL: "https://example.test/authorize?code=1", started: time.Now(),
-	})
+	s.signIns.Begin("state-1", auth.RealmCN, "https://example.test/authorize?code=1")
 	rec = get(t, s, "/ui/accounts/new/state-1", cookie)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login-wait status = %d, want 200", rec.Code)
@@ -331,8 +329,10 @@ func TestFallbackPagesStillRender(t *testing.T) {
 		"Open this link in a browser and approve the sign-in:",
 		`href="https://example.test/authorize?code=1"`,
 		`id="add-login-status"`,
-		`data-on-interval__duration.2s="@get('/ui/accounts/new/state-1/status?page=1')"`,
-		"waiting…",
+		`data-state="pending"`,
+		`data-on-load="wbPollLogin()"`,
+		`data-on-click="@get('/ui/accounts/new/state-1/status?page=1')"`,
+		"waiting for the browser…",
 		"Back to accounts",
 	} {
 		if !strings.Contains(body, want) {
@@ -357,14 +357,14 @@ func TestFallbackPagesStillRender(t *testing.T) {
 // The fallback page and the add-account dialog poll the same status URL, but
 // each gets its own wording back: the page marker picks the component.
 func TestLoginStatusFollowsTheCaller(t *testing.T) {
-	s, _ := newServer(t)
-	cookie := login(t, s)
 	// The sign-in is already finished, so the added branch needs no login
-	// service: Poll is skipped and the stored result is rendered.
-	s.loginStore().Store("state-2", &pendingLogin{
-		realm: auth.RealmCN, authURL: "https://example.test/a", started: time.Now(),
-		done: true, result: accountlogin.Result{UID: "acc-9"},
-	})
+	// service: the registry holds the terminal answer and renders it.
+	s := newAccountsServer(t, newPool(time.Now), nil, t.TempDir())
+	cookie := login(t, s)
+	s.signIns.Begin("state-2", auth.RealmCN, "https://example.test/a")
+	if got := s.signIns.Finish("state-2", accountlogin.Result{UID: "acc-9"}, nil); got.Status != accountlogin.StatusAdded {
+		t.Fatalf("seed status = %q, want added (%+v)", got.Status, got)
+	}
 	poll := func(query string) string {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, "/ui/accounts/new/state-2/status"+query, nil)

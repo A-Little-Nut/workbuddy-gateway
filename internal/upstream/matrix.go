@@ -23,8 +23,17 @@ type AccountRef = *auth.Account
 
 // ModelUsage describes one model across the account pool.
 type ModelUsage struct {
-	Model      string   `json:"model"`
-	Vendor     string   `json:"vendor,omitempty"`
+	Model  string `json:"model"`
+	Vendor string `json:"vendor,omitempty"`
+	// ContextWindow and MaxOutput mirror ModelInfo's MaxInputTokens and
+	// MaxTokens. They are filled from the first catalogue entry that reports a
+	// non-zero value, so a sparse second catalogue cannot blank what the first
+	// one knows.
+	ContextWindow int64 `json:"contextWindow,omitempty"`
+	MaxOutput     int64 `json:"maxOutput,omitempty"`
+	// Efforts lists the thinking levels the model accepts, first non-empty
+	// catalogue entry wins. Empty means the catalogue did not say.
+	Efforts    []string `json:"efforts,omitempty"`
 	Multiplier float64  `json:"multiplier,omitempty"`
 	Available  []string `json:"available"` // account uids, sorted
 	Missing    []string `json:"missing"`   // account uids, sorted
@@ -119,6 +128,18 @@ func (c *Client) ModelMatrix(ctx context.Context, accounts []AccountRef) (*Model
 			// zero for a model another account prices properly.
 			if usage.Multiplier == 0 {
 				usage.Multiplier = multiplierFromCredits(m.Credits)
+			}
+			// Same rule for the metadata only some catalogues carry: a later
+			// account cannot blank a value an earlier one supplied, and a model
+			// present in several catalogues converges on one row.
+			if usage.ContextWindow == 0 {
+				usage.ContextWindow = m.ContextWindow
+			}
+			if usage.MaxOutput == 0 {
+				usage.MaxOutput = m.MaxTokens
+			}
+			if len(usage.Efforts) == 0 && len(m.Efforts) > 0 {
+				usage.Efforts = append([]string(nil), m.Efforts...)
 			}
 			available[id][got.uid] = true
 		}
