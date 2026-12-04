@@ -13,6 +13,7 @@ package store
 
 import (
 	"fmt"
+	"math"
 	"path/filepath"
 	"slices"
 	"time"
@@ -137,7 +138,7 @@ func (s *Store) RecordUsage(o UsageObservation) error {
 	b.CacheWriteTokens += o.CacheWriteTokens
 	if o.HasCredit {
 		b.CreditSeen++
-		b.Credit += o.Credit
+		b.Credit = roundCredit(b.Credit + o.Credit)
 	}
 	s.usage[key] = b
 	s.pruneUsageLocked()
@@ -199,7 +200,7 @@ func (s *Store) UsageRows(q UsageQuery) ([]UsageRow, error) {
 		row.CacheMissTokens += b.CacheMissTokens
 		row.CacheWriteTokens += b.CacheWriteTokens
 		row.CreditSeen += b.CreditSeen
-		row.Credit += b.Credit
+		row.Credit = roundCredit(row.Credit + b.Credit)
 	}
 
 	out := make([]UsageRow, 0, len(rows))
@@ -265,6 +266,9 @@ func (s *Store) pruneUsageLocked() {
 func (s *Store) writeUsageLocked() error {
 	buckets := make([]UsageBucket, 0, len(s.usage))
 	for _, b := range s.usage {
+		// Round on the way out as well: a file written before this rounding
+		// existed still carries the float tail, and the next write flattens it.
+		b.Credit = roundCredit(b.Credit)
 		buckets = append(buckets, b)
 	}
 	slices.SortFunc(buckets, func(a, b UsageBucket) int {
@@ -315,4 +319,11 @@ func readUsage(path string) (map[usageKey]UsageBucket, error) {
 		out[key] = b
 	}
 	return out, nil
+}
+
+// roundCredit trims the float tail that binary addition leaves behind: the
+// upstream reports hundredths, so six decimals is more precision than it can
+// ever mean, and 0.1+0.2 must read as 0.3 in the file, not 0.30000000000000004.
+func roundCredit(v float64) float64 {
+	return math.Round(v*1e6) / 1e6
 }

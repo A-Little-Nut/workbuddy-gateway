@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -289,5 +290,39 @@ func TestUsageSurvivesReopen(t *testing.T) {
 	}
 	if diff := got.Credit - 0.05; diff > 1e-9 || diff < -1e-9 {
 		t.Fatalf("credit after reopen = %v", got.Credit)
+	}
+}
+
+// TestRecordUsageCreditHasNoFloatTail pins the file's readability: binary
+// addition must not leave 0.30000000000000004 in usage.json. The upstream
+// reports hundredths, six decimals is already more than it can mean.
+func TestRecordUsageCreditHasNoFloatTail(t *testing.T) {
+	s, dir := openStore(t)
+	s.now = func() time.Time { return usageAt }
+	for _, credit := range []float64{0.1, 0.2} {
+		record(t, s, UsageObservation{
+			At: usageAt, Model: "m", Account: "acc-1",
+			Credit: credit, HasCredit: true,
+		})
+	}
+	rows, err := s.UsageRows(UsageQuery{})
+	if err != nil {
+		t.Fatalf("rows: %v", err)
+	}
+	if rows[0].Credit != 0.3 {
+		t.Fatalf("row credit = %v, want exactly 0.3", rows[0].Credit)
+	}
+	if err := s.FlushUsage(); err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, usageFile))
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if strings.Contains(string(raw), "00000000") {
+		t.Fatalf("usage.json kept a float tail: %s", raw)
+	}
+	if !strings.Contains(string(raw), `"credit": 0.3`) {
+		t.Fatalf("usage.json credit is not 0.3: %s", raw)
 	}
 }
