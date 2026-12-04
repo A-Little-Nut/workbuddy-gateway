@@ -43,6 +43,8 @@ type entry struct {
 	success         int64
 	errors          int64
 	consecutiveErrs int
+	authFails       int
+	modelBlocked    map[string]time.Time
 }
 
 // Pool is safe for concurrent use.
@@ -103,8 +105,20 @@ func (p *Pool) now() time.Time { return p.opts.Now() }
 
 // healthy reports whether the account may serve a request right now.
 func (p *Pool) healthy(e *entry, now time.Time) bool {
+	return p.healthyForModel(e, now, "")
+}
+
+// healthyForModel also rejects accounts that this model is currently blocked
+// for: a model one account cannot reach must not take the whole account out of
+// service.
+func (p *Pool) healthyForModel(e *entry, now time.Time, model string) bool {
 	if e.disabled || e.manualDisabled {
 		return false
+	}
+	if model != "" {
+		if until, ok := e.modelBlocked[model]; ok && now.Before(until) {
+			return false
+		}
 	}
 	if now.Before(e.coolingUntil) || now.Before(e.breakerUntil) {
 		return false
@@ -137,7 +151,10 @@ func (p *Pool) weight(e *entry, maxCredits int64, now time.Time) float64 {
 
 // Acquire picks an account and reserves one in-flight slot. The caller must
 // call the returned release function exactly once.
-func (p *Pool) Acquire() (*auth.Account, func(), error) {
+func (p *Pool) Acquire() (*auth.Account, func(), error) { return p.AcquireFor("") }
+
+// AcquireFor picks an account that can serve the given model.
+func (p *Pool) AcquireFor(model string) (*auth.Account, func(), error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
@@ -147,7 +164,7 @@ func (p *Pool) Acquire() (*auth.Account, func(), error) {
 		cands      []*entry
 	)
 	for _, e := range p.byUID {
-		if !p.healthy(e, now) {
+		if !p.healthyForModel(e, now, model) {
 			continue
 		}
 		// Anti-thundering-herd: skip accounts picked microseconds ago, unless
@@ -164,7 +181,7 @@ func (p *Pool) Acquire() (*auth.Account, func(), error) {
 		// Second pass without the anti-herd filter, so a small pool with a
 		// tight gap still serves.
 		for _, e := range p.byUID {
-			if p.healthy(e, now) {
+			if p.healthyForModel(e, now, model) {
 				if e.credits > maxCredits {
 					maxCredits = e.credits
 				}
@@ -230,6 +247,7 @@ func (p *Pool) Success(uid string) {
 	if e, ok := p.byUID[uid]; ok {
 		e.success++
 		e.consecutiveErrs = 0
+		e.authFails = 0
 		e.breakerUntil = time.Time{}
 		e.coolingUntil = time.Time{}
 		e.reason = ""
@@ -322,4 +340,25 @@ func (p *Pool) Servable() bool {
 		}
 	}
 	return false
+}
+
+// CooldownOnly parks an account without counting an error. Some upstream
+// rejections say nothing about the account's health (a 404 for a resource that
+// moved, a rate window already accounted for) and must not feed the breaker:
+// enough of them in a row would otherwise disable a perfectly good account.
+func (p *Pool) CooldownOnly(uid string, d time.Duration, reason string) {
+	if d <= 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e, ok := p.byUID[uid]
+	if !ok {
+		return
+	}
+	until := p.now().Add(d)
+	if until.After(e.coolingUntil) {
+		e.coolingUntil = until
+		e.reason = reason
+	}
 }

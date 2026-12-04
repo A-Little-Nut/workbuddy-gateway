@@ -2,6 +2,7 @@ package pool
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/auth"
@@ -16,10 +17,20 @@ func (p *Pool) Watch(ctx context.Context, dir string, interval time.Duration, on
 	}
 	reload := func() {
 		accounts, errs := auth.LoadDir(dir)
-		if len(errs) > 0 && onErr != nil {
-			for _, err := range errs {
+		unreadable := false
+		for _, err := range errs {
+			if errors.Is(err, auth.ErrDirUnreadable) {
+				unreadable = true
+			}
+			if onErr != nil {
 				onErr(err)
 			}
+		}
+		// A transient read failure is not "all accounts were deleted": syncing
+		// an empty list here wipes the pool and, on the next state save, every
+		// cooldown and credit figure with it.
+		if unreadable {
+			return
 		}
 		p.Sync(accounts)
 	}

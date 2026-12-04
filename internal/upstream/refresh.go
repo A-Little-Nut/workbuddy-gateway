@@ -30,8 +30,9 @@ func (c *Client) RefreshToken(a *auth.Account) error {
 	if err != nil {
 		return err
 	}
-	c.RefreshHeaders(req, a)
-	data, err := c.doRequest(a, req)
+	snap := a.Snapshot()
+	c.RefreshHeaders(req, snap)
+	data, err := c.doRequest(snap, req)
 	if err != nil {
 		return err
 	}
@@ -50,6 +51,9 @@ func (c *Client) RefreshToken(a *auth.Account) error {
 	if tok.ExpiresIn > 0 && time.Duration(tok.ExpiresIn)*time.Second < refreshExpiresMax {
 		expiresAt = time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second).Unix()
 	}
-	a.ApplyRefresh(tok.AccessToken, tok.RefreshToken, tok.Domain, expiresAt)
+	// Write-back guard: compare and write under the account lock, so two
+	// concurrent refreshes cannot both observe "unchanged" and overwrite each
+	// other. Either token changing means another rotation already landed.
+	a.ApplyRefreshIfUnchanged(snap.AccessToken, snap.RefreshToken, tok.AccessToken, tok.RefreshToken, tok.Domain, expiresAt)
 	return nil
 }

@@ -189,8 +189,8 @@ func packageRemain(cycleSize, cycleRemain, cycleUsed, size, remain, used int64) 
 	if remain < 0 {
 		return 0
 	}
-	if used == 0 && size > remain {
-		return remain
+	if remain > size && size > 0 {
+		remain = size
 	}
 	return remain
 }

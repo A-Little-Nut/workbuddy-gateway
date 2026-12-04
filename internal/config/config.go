@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -36,6 +37,12 @@ type Upstream struct {
 	CliVersion    string `json:"cli_version"`
 	UAStyle       string `json:"ua_style"`
 	GlobalEnabled bool   `json:"global_enabled"`
+	// Optional identity overrides. Empty/false keeps the built-in official
+	// client defaults.
+	DeviceToken   string `json:"device_token"`
+	PassthroughIP bool   `json:"passthrough_ip"`
+	Sanitize      *bool  `json:"sanitize"`
+	Gzip          *bool  `json:"gzip"`
 }
 
 // Pool holds account-selection and cooldown tuning.
@@ -76,6 +83,7 @@ func Default() Config {
 			HeaderTimeout: "120s",
 			IdleTimeout:   "300s",
 			GlobalEnabled: true,
+			DeviceToken:   "",
 		},
 		Pool: Pool{
 			MaxInFlight:       3,
@@ -121,6 +129,11 @@ func (c *Config) Validate() error {
 	if c.AuthDir == "" {
 		return errors.New("auth_dir must not be empty")
 	}
+	// Without a key the whole /v1 surface is unauthenticated: that turns the
+	// gateway into an open relay for the accounts' quota.
+	if strings.TrimSpace(c.APIKey) == "" {
+		return errors.New("api_key must not be empty")
+	}
 	if c.UI.Enabled && c.UI.PasswordHash == "" {
 		return errors.New("ui.enabled requires ui.password_hash; run `wb2api hash-password`")
 	}
@@ -144,6 +157,13 @@ func (c *Config) Validate() error {
 	}
 	if c.Pool.BreakerThreshold < 0 {
 		return errors.New("pool.breaker_threshold must not be negative")
+	}
+	for kind, hours := range c.Tasks.Hours {
+		for _, h := range hours {
+			if h < 0 || h > 23 {
+				return fmt.Errorf("tasks.hours.%s: %d is not an hour of the day", kind, h)
+			}
+		}
 	}
 	return nil
 }

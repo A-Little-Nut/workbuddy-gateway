@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"git.nite07.com/nite/workbuddy-gateway/internal/logfmt"
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
 	"git.nite07.com/nite/workbuddy-gateway/internal/session"
 	"git.nite07.com/nite/workbuddy-gateway/internal/upstream"
@@ -46,9 +45,11 @@ func (h *chatHandler) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	convID := session.ConversationIDForHeaders(body, "")
 	meta := upstream.ChatMeta{
-		ConversationID:        conversationID(body),
-		ConversationRequestID: session.NewMessageID(),
+		ConversationID:        convID,
+		ConversationRequestID: turnRequestID(body, convID),
+		TraceID:               r.Header.Get("X-Trace-ID"),
 	}
 	clientIP := upstream.ExtractClientIP(r)
 
@@ -57,12 +58,17 @@ func (h *chatHandler) serve(w http.ResponseWriter, r *http.Request) {
 		attempts = 5
 	}
 	var lastMsg string
+	var lastStatus int
 	for i := 0; i < attempts; i++ {
-		acct, release, err := h.pool.Acquire()
+		acct, release, err := h.pool.AcquireFor(probe.Model)
 		if err != nil {
 			break
 		}
 		rc, status, raw, err := h.up.ChatStream(r.Context(), acct, body, clientIP, meta)
+		if err == nil && rc == nil {
+			// Defensive: a success status with no body would panic the relay.
+			err = &upstream.Error{Kind: upstream.ErrClient, Status: status, Msg: "upstream returned no body"}
+		}
 		if err == nil {
 			h.relay(w, r, acct.UID, release, rc, probe.Stream)
 			return
@@ -76,15 +82,14 @@ func (h *chatHandler) serve(w http.ResponseWriter, r *http.Request) {
 			kind = ue.Kind
 			retryAfter = ue.RetryAfter
 		}
-		cooldown, retry := h.policy(kind, retryAfter)
-		if cooldown > 0 {
-			h.pool.Fail(acct.UID, cooldown, kind.String())
-		}
-		if kind == upstream.ErrSessionDead || kind == upstream.ErrAuthRejected {
-			h.pool.Disable(acct.UID, false, kind.String())
-		}
-		if status >= 400 && len(raw) > 0 {
-			lastMsg = strings.TrimSpace(string(raw))
+		// The policy lives in the pool: it owns the state being mutated, and it
+		// is the only place that knows the configured cooldown durations.
+		_, retry := h.pool.ApplyUpstreamError(acct.UID, kind, retryAfter, probe.Model)
+		if status >= 400 {
+			lastStatus = status
+			if len(raw) > 0 {
+				lastMsg = strings.TrimSpace(string(raw))
+			}
 		}
 		log.Printf("WARN: [chat] acct=%s kind=%s retry=%v status=%d", acct.UID, kind, retry, status)
 		if !retry {
@@ -93,43 +98,18 @@ func (h *chatHandler) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if lastMsg != "" {
-		log.Printf("WARN: [chat] giving up after %d attempts: %s", attempts, truncate(lastMsg, 200))
+		log.Printf("WARN: [chat] giving up after %d attempts: %s", attempts, logfmt.Truncate(lastMsg, 200))
+	}
+	if lastStatus == http.StatusTooManyRequests {
+		writeError(w, http.StatusTooManyRequests, "upstream_rate_limited", "all accounts are rate limited upstream")
+		return
+	}
+	if lastStatus >= 500 {
+		writeError(w, http.StatusBadGateway, "upstream_unavailable", "every account failed with an upstream error")
+		return
 	}
 	writeError(w, http.StatusServiceUnavailable, "no_healthy_account",
 		"no account could serve this request")
-}
-
-// policy maps an error kind to a cooldown and to whether another account may be
-// tried. Request-level errors are never retried: the same body fails everywhere.
-func (h *chatHandler) policy(kind upstream.ErrKind, retryAfter time.Duration) (time.Duration, bool) {
-	switch kind {
-	case upstream.ErrHardCredit:
-		return 6 * time.Hour, true
-	case upstream.ErrSoftRate:
-		if retryAfter > 0 {
-			return retryAfter, true
-		}
-		return 10 * time.Minute, true
-	case upstream.ErrWafBlock:
-		return 5 * time.Minute, true
-	case upstream.ErrNotFound:
-		return time.Minute, true
-	case upstream.ErrServer:
-		return time.Minute, true
-	case upstream.ErrAccountFault:
-		return 30 * time.Minute, true
-	case upstream.ErrSessionDead, upstream.ErrAuthRejected:
-		return 0, true
-	case upstream.ErrModelBlocked:
-		return 10 * time.Minute, true
-	case upstream.ErrUpstreamQueue:
-		return 0, false
-	default:
-		// ErrPromptTooLong, ErrImageInvalid, ErrContentBlocked, ErrBadParams,
-		// ErrToolCallMismatch, ErrEmptyMessage, ErrFallbackModelMissing, ErrClient:
-		// the request is at fault, the account is not.
-		return 0, false
-	}
 }
 
 func (h *chatHandler) relay(w http.ResponseWriter, r *http.Request, uid string, release func(), rc io.ReadCloser, stream bool) {
@@ -185,45 +165,14 @@ func (h *chatHandler) writeUpstreamError(w http.ResponseWriter, status int, kind
 	})
 }
 
-// conversationID mirrors the upstream client's precedence: metadata id, then
-// prompt_cache_key, then a hash of the first user message so that multi-turn
-// requests without any id still keep to one account.
-func conversationID(body []byte) string {
-	var obj map[string]any
-	if json.Unmarshal(body, &obj) != nil {
-		return ""
+// turnRequestID derives one id per user turn so that retries, tool-call loops
+// and account rotations within a turn all aggregate upstream; a body without a
+// user message falls back to a random id.
+func turnRequestID(body []byte, conversationID string) string {
+	if key := session.TurnKey(body); key != "" {
+		// Include the conversation: two unrelated chats starting with the same
+		// text ("你好") must not derive the same request id.
+		return session.RequestIDForKey("turn:" + conversationID + ":" + key)
 	}
-	if meta, ok := obj["metadata"].(map[string]any); ok {
-		for _, k := range []string{"conversation_id", "conversationId"} {
-			if v, ok := meta[k].(string); ok && v != "" {
-				return v
-			}
-		}
-	}
-	for _, k := range []string{"conversation_id", "conversationId", "prompt_cache_key"} {
-		if v, ok := obj[k].(string); ok && v != "" {
-			return v
-		}
-	}
-	msgs, _ := obj["messages"].([]any)
-	for _, m := range msgs {
-		msg, ok := m.(map[string]any)
-		if !ok || msg["role"] != "user" {
-			continue
-		}
-		text, _ := msg["content"].(string)
-		if text == "" {
-			continue
-		}
-		sum := sha256.Sum256([]byte(text))
-		return hex.EncodeToString(sum[:16])
-	}
-	return ""
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
+	return session.NewMessageID()
 }

@@ -756,7 +756,7 @@ func IsUpstreamRestriction(body string) bool {
 // account.
 func IsChannelCheck(body string) bool {
 	lower := strings.ToLower(body)
-	if !codeMarker(lower, "11-128") && !codeMarker(lower, "11-128") {
+	if !codeMarker(lower, "11128") && !codeMarker(lower, "11-128") {
 		return false
 	}
 	return strings.Contains(body, "渠道校验") ||

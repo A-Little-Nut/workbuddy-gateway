@@ -3,12 +3,12 @@
 // 约定：
 //   - uid 统一截 8 位：与 chat 流水行（internal/server/logging.go uidPrefix）对齐，
 //     日志行只留 uid 前 8 位。全量 uid 可从 data/state.json 查（54 个号无 8 位前缀碰撞）。
-//   - 模块前缀：调度四类已有天然前缀（travel/activity/checkin/keepalive）保持；
-//     其他补 [pool]/[auth]/[server] 等 [mod] 方括号前缀，redisstore/session 已有保持。
+//   - 模块前缀：调度四类使用天然前缀（checkin/activity/keepalive）；其他补
+//     [pool]/[auth]/[ui] 等 [mod] 方括号前缀。
 //   - 级别语义：正常流转不打级别字样（保持简洁）；可疑/降级/失败行加 WARN:/ERR: 前缀。
 //
-// 本包不引入日志库，只提供 UID8 截断 / Label 账号标签 / Pad 显示宽对齐三个纯字符串
-// helper，供各包替代裸写 [:8] 与手算表格列宽（防 uid 短于 8 越界、防中文昵称错位）。
+// 本包不引入日志库，只提供 UID8 截断、Label 账号标签与 UTF-8 安全截断三个纯字符串
+// helper，供各包替代裸写 [:8]（防 uid 短于 8 越界）。
 package logfmt
 
 import (
@@ -64,64 +64,4 @@ func Label(uid, nick string) string {
 		return short
 	}
 	return nick + "(" + short + ")"
-}
-
-// DisplayWidth 返回 s 的终端显示列宽：CJK / 全角 / emoji 记 2 列，其余记 1 列。
-//
-// 存在意义：账号昵称是用户自定的中文（"猫" 是 3 字节但占 2 列，"sample" 是 6 字节占
-// 6 列），用 len()（字节数）做表格对齐会导致列宽忽宽忽窄。Go 标准库没有显示宽度函数，
-// 本仓库不引 go-runewidth（保持零第三方依赖），故内置这份覆盖常见宽字符区段的判定。
-func DisplayWidth(s string) int {
-	w := 0
-	for _, r := range s {
-		w += runeWidth(r)
-	}
-	return w
-}
-
-// Pad 把 s 右补空格到 width 显示列宽；已超宽或 width<=0 时原样返回（不截断）。
-// 只补不截：截断会丢信息，超宽时让该行自然变宽，保持内容完整。
-func Pad(s string, width int) string {
-	if width <= 0 {
-		return s
-	}
-	if d := width - DisplayWidth(s); d > 0 {
-		return s + strings.Repeat(" ", d)
-	}
-	return s
-}
-
-// runeWidth 单个 rune 的显示列宽。区段判定取自 Unicode East Asian Width 的
-// Wide/Fullwidth 集合（与 go-runewidth 的默认表口径一致），只保留实际会用到的段。
-func runeWidth(r rune) int {
-	switch {
-	case r == 0:
-		return 0
-	case r < 0x20 || (r >= 0x7f && r < 0xa0):
-		// 控制字符（含 DEL/C1）不占位：日志里若混入 \t \r 不破坏列宽计算。
-		return 0
-	case r < 0x1100:
-		return 1
-	case r <= 0x115f: // Hangul Jamo 初声
-		return 2
-	case r == 0x2329 || r == 0x232a:
-		return 2
-	case r >= 0x2e80 && r <= 0xa4cf && r != 0x303f: // CJK 部首…Yi（303f 是窄字符）
-		return 2
-	case r >= 0xac00 && r <= 0xd7a3: // Hangul 音节
-		return 2
-	case r >= 0xf900 && r <= 0xfaff: // CJK 兼容表意
-		return 2
-	case r >= 0xfe30 && r <= 0xfe6f: // CJK 兼容形式
-		return 2
-	case r >= 0xff00 && r <= 0xff60: // 全角 ASCII
-		return 2
-	case r >= 0xffe0 && r <= 0xffe6: // 全角符号
-		return 2
-	case r >= 0x1f300 && r <= 0x1f9ff: // emoji
-		return 2
-	case r >= 0x20000 && r <= 0x3fffd: // CJK 扩展 B 及以后
-		return 2
-	}
-	return 1
 }

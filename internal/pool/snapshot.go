@@ -24,11 +24,12 @@ type Status struct {
 
 // Counts summarises the pool for /healthz and the UI header.
 type Counts struct {
-	Total    int
-	Ready    int
-	Cooling  int
-	Disabled int
-	InFlight int
+	Total     int
+	Ready     int
+	Cooling   int
+	Disabled  int
+	Saturated int
+	InFlight  int
 }
 
 // Snapshot returns every account ordered by UID.
@@ -40,7 +41,7 @@ func (p *Pool) Snapshot() []Status {
 	for uid, e := range p.byUID {
 		st := Status{
 			UID:            uid,
-			Nickname:       e.account.Nickname,
+			Nickname:       e.account.NicknameValue(),
 			Realm:          e.account.Realm(),
 			Credits:        e.credits,
 			Disabled:       e.disabled,
@@ -48,7 +49,7 @@ func (p *Pool) Snapshot() []Status {
 			InFlight:       e.inFlight,
 			Success:        e.success,
 			Errors:         e.errors,
-			ExpiresAt:      e.account.ExpiresAt,
+			ExpiresAt:      e.account.ExpiresAtValue(),
 		}
 		until := e.coolingUntil
 		if e.breakerUntil.After(until) {
@@ -83,6 +84,10 @@ func (p *Pool) Counts() Counts {
 			c.Cooling++
 		case p.healthy(e, now):
 			c.Ready++
+		default:
+			// Saturated: in flight up to the limit, not cooling and not
+			// disabled. Counted so the four numbers still add up.
+			c.Saturated++
 		}
 	}
 	return c

@@ -11,8 +11,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/auth"
@@ -93,7 +95,7 @@ func (s *Service) Poll(ctx context.Context, realm, state string) (Result, error)
 	c := s.client()
 	acct := &auth.Account{RealmName: realm}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		s.base(realm)+"/v2/plugin/auth/token?state="+state, nil)
+		s.base(realm)+"/v2/plugin/auth/token?state="+url.QueryEscape(state), nil)
 	if err != nil {
 		return Result{}, err
 	}
@@ -101,8 +103,13 @@ func (s *Service) Poll(ctx context.Context, realm, state string) (Result, error)
 	data, err := s.do(req)
 	if err != nil {
 		var se *statusError
-		if errors.As(err, &se) && se.status < 500 {
-			return Result{}, ErrPending
+		if errors.As(err, &se) {
+			// A business "code != 0" comes back with HTTP 200 and means the
+			// browser has not finished yet. A real 4xx is a failure: reporting
+			// it as pending would leave the page polling for fifteen minutes.
+			if se.status < 400 {
+				return Result{}, ErrPending
+			}
 		}
 		return Result{}, err
 	}
@@ -125,7 +132,7 @@ func (s *Service) Poll(ctx context.Context, realm, state string) (Result, error)
 	// Nickname and uid are a separate call; a failure there is not fatal, the
 	// uid falls back to the file name.
 	acctReq, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		s.base(realm)+"/v2/plugin/login/account?state="+state, nil)
+		s.base(realm)+"/v2/plugin/login/account?state="+url.QueryEscape(state), nil)
 	if err == nil {
 		c.CommonHeaders(acctReq, acct)
 		acctReq.Header.Set("Authorization", "Bearer "+tok.AccessToken)
@@ -145,35 +152,61 @@ func (s *Service) Poll(ctx context.Context, realm, state string) (Result, error)
 
 // Save writes the credential file the pool watches.
 func Save(dir string, r Result) (string, error) {
-	name := r.UID
+	// The uid comes from the upstream response; never let it escape the
+	// directory or name a file outside it.
+	name := strings.TrimSpace(filepath.Base(r.UID))
 	if name == "" {
 		name = fmt.Sprintf("account-%d", time.Now().Unix())
+	}
+	if name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return "", fmt.Errorf("auth: refusing suspicious uid %q", r.UID)
 	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err
 	}
+	// Same document the panel and login.sh write: nested, camelCase. Writing a
+	// different shape here would leave two formats in one directory.
 	payload := map[string]any{
-		"uid":           name,
-		"nickname":      r.Nickname,
-		"realm":         r.Realm,
-		"domain":        r.Domain,
-		"access_token":  r.AccessToken,
-		"refresh_token": r.RefreshToken,
-		"expires_at":    r.ExpiresAt,
-	}
-	if r.EnterpriseID != "" {
-		payload["enterprise_id"] = r.EnterpriseID
+		"account": map[string]any{
+			"uid":          name,
+			"enterpriseId": r.EnterpriseID,
+			"nickname":     r.Nickname,
+		},
+		"auth": map[string]any{
+			"accessToken":  r.AccessToken,
+			"refreshToken": r.RefreshToken,
+			"expiresAt":    r.ExpiresAt,
+			"domain":       r.Domain,
+			"realm":        r.Realm,
+		},
 	}
 	raw, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, name+".json")
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
+	tmp, err := os.CreateTemp(dir, name+".*.tmp")
+	if err != nil {
 		return "", err
 	}
-	return path, os.Rename(tmp, path)
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return "", err
+	}
+	if _, err := tmp.Write(append(raw, '\n')); err != nil {
+		tmp.Close()
+		return "", err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	return path, os.Rename(tmpName, path)
 }
 
 type statusError struct {

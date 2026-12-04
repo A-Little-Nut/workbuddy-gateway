@@ -85,7 +85,9 @@ func (s *Scheduler) next() (string, time.Time) {
 		for _, hour := range s.opts.Hours[kind] {
 			at := s.slot(now, hour, kind)
 			if at.Before(now) {
-				at = s.slot(now.Add(24*time.Hour), hour, kind)
+				// AddDate, not Add(24h): across a DST change a day is not 24
+				// hours, and the slot would land on the wrong calendar day.
+				at = s.slot(now.AddDate(0, 0, 1), hour, kind)
 			}
 			if bestAt.IsZero() || at.Before(bestAt) {
 				bestKind, bestAt = kind, at
@@ -124,7 +126,11 @@ func (s *Scheduler) fire(ctx context.Context, kind string) {
 		if _, err := s.runOne(ctx, kind, string(src), acct); err != nil {
 			log.Printf("WARN: [tasks] %s uid=%s: %v", kind, acct.UID, err)
 		}
-		time.Sleep(s.opts.AccountGap)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(s.opts.AccountGap):
+		}
 	}
 }
 
