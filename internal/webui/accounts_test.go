@@ -157,6 +157,18 @@ func patchFor(t *testing.T, events []sseEvent, selector string) sseEvent {
 	return sseEvent{}
 }
 
+// scriptFor returns the script of the first datastar-execute-script event.
+func scriptFor(t *testing.T, events []sseEvent) string {
+	t.Helper()
+	for _, e := range events {
+		if e.name == "datastar-execute-script" {
+			return e.fields["script"]
+		}
+	}
+	t.Fatalf("no datastar-execute-script event in %+v", events)
+	return ""
+}
+
 func assertSSEResponse(t *testing.T, rec *httptest.ResponseRecorder) []sseEvent {
 	t.Helper()
 	if rec.Code != http.StatusOK {
@@ -369,6 +381,9 @@ func TestPriorityActionPatchesTable(t *testing.T) {
 	if got := p.Priority("acc-1"); got != 9 {
 		t.Fatalf("pool priority = %d, want 9", got)
 	}
+	if got, want := scriptFor(t, events), `window.wbToast("优先级已保存。");`; got != want {
+		t.Fatalf("success toast = %q, want %q", got, want)
+	}
 	alert := patchFor(t, events, "#accounts-alert")
 	if strings.Contains(alert.fields["fragments"], "uk-alert") {
 		t.Fatalf("success left an alert behind: %s", alert.fields["fragments"])
@@ -415,6 +430,10 @@ func TestPriorityActionRejectsOutOfRange(t *testing.T) {
 		}
 		if got := p.Priority("acc-1"); got != 0 {
 			t.Fatalf("priority %q was stored as %d", raw, got)
+		}
+		script := scriptFor(t, events)
+		if !strings.Contains(script, "优先级保存失败") || !strings.Contains(script, "0–100") {
+			t.Fatalf("priority %q: failure toast is not explicit: %s", raw, script)
 		}
 	}
 

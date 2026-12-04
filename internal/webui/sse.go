@@ -48,3 +48,12 @@ func (s *sseWriter) mergeFragments(selector, mode, fragment string) {
 	}
 	fmt.Fprint(s.w, "\n")
 }
+
+// executeScript emits one datastar-execute-script event. The client appends the
+// script to <head>, runs it, and removes the element again. The script must stay
+// on one line: an SSE data field cannot carry a newline.
+func (s *sseWriter) executeScript(script string) {
+	fmt.Fprint(s.w, "event: datastar-execute-script\n")
+	fmt.Fprintf(s.w, "data: script %s\n", script)
+	fmt.Fprint(s.w, "\n")
+}

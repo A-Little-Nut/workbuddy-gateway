@@ -673,7 +673,11 @@ func (s *Server) setAccountPriority(w http.ResponseWriter, r *http.Request) {
 		notice = priorityRangeMsg
 	}
 	if wantsDatastar(r) {
-		s.patchAccounts(w, r, notice)
+		toast := "优先级已保存。"
+		if notice != "" {
+			toast = "优先级保存失败：" + notice
+		}
+		s.patchAccountsWithToast(w, r, notice, toast)
 		return
 	}
 	if notice != "" {
@@ -730,6 +734,13 @@ func (s *Server) accountStatus(uid string) (pool.Status, bool) {
 // fragment patches. The alert is patched on every response so a later success
 // clears the message left by an earlier failure.
 func (s *Server) patchAccounts(w http.ResponseWriter, r *http.Request, notice string) {
+	s.patchAccountsWithToast(w, r, notice, "")
+}
+
+// patchAccountsWithToast is patchAccounts plus one client-side toast emitted
+// after both fragment patches. toast is plain text; it is quoted as a JS
+// string, so callers never build script source themselves.
+func (s *Server) patchAccountsWithToast(w http.ResponseWriter, r *http.Request, notice, toast string) {
 	sess, _ := s.currentSession(r)
 	data := page{
 		CSRF:     sess.csrf,
@@ -752,6 +763,9 @@ func (s *Server) patchAccounts(w http.ResponseWriter, r *http.Request, notice st
 	sse := newSSE(w)
 	sse.mergeFragments("#accounts-alert", "outer", alert)
 	sse.mergeFragments("#accounts-table", "outer", table)
+	if toast != "" {
+		sse.executeScript("window.wbToast(" + strconv.Quote(toast) + ");")
+	}
 }
 
 func (s *Server) checkCSRF(r *http.Request) bool {
