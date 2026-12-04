@@ -11,3 +11,4 @@ coverage.out
 # Local scratch
 *.log
 .DS_Store
+.worktrees/
