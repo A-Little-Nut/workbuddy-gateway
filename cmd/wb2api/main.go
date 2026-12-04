@@ -110,7 +110,11 @@ func serve(configPath string) error {
 	var sched *tasks.Scheduler
 	var dataStore *store.Store
 	if cfg.Tasks.Enabled || cfg.UI.Enabled {
-		dataStore, err = store.Open(filepath.Join(filepath.Dir(cfg.StateFile), "data"))
+		storeDir := filepath.Dir(cfg.StateFile)
+		if err := store.MigrateLegacy(filepath.Join(storeDir, "data"), storeDir); err != nil {
+			return fmt.Errorf("migrate store: %w", err)
+		}
+		dataStore, err = store.Open(storeDir)
 		if err != nil {
 			return fmt.Errorf("open store: %w", err)
 		}

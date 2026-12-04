@@ -84,6 +84,39 @@ type Store struct {
 // Open loads the history stored in dir, creating dir when it does not exist.
 // Missing data files are not an error; a corrupt one is, because dropping the
 // history silently would hide the very failures the admin UI is meant to show.
+// MigrateLegacy moves samples.json and runs.json from a previous store
+// directory into dir. It only runs when dir has neither file yet, so a second
+// start is a no-op and a half-migrated directory is never overwritten.
+func MigrateLegacy(from, to string) error {
+	if from == "" || to == "" || from == to {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(to, samplesFile)); err == nil {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(to, runsFile)); err == nil {
+		return nil
+	}
+	moved := false
+	for _, name := range []string{samplesFile, runsFile} {
+		src := filepath.Join(from, name)
+		if _, err := os.Stat(src); err != nil {
+			continue
+		}
+		if err := os.MkdirAll(to, dirPerm); err != nil {
+			return fmt.Errorf("store: migrate dir: %w", err)
+		}
+		if err := os.Rename(src, filepath.Join(to, name)); err != nil {
+			return fmt.Errorf("store: migrate %s: %w", name, err)
+		}
+		moved = true
+	}
+	if moved {
+		_ = os.Remove(from)
+	}
+	return nil
+}
+
 func Open(dir string) (*Store, error) {
 	if dir == "" {
 		return nil, errors.New("store: empty directory")

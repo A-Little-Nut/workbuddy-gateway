@@ -582,3 +582,43 @@ func TestOpenRejectsEmptyDir(t *testing.T) {
 		t.Fatal("Open(\"\") returned no error")
 	}
 }
+
+func TestMigrateLegacyMovesOnce(t *testing.T) {
+	legacy, current := t.TempDir()+"/data", t.TempDir()
+	if err := os.MkdirAll(legacy, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{samplesFile, runsFile} {
+		if err := os.WriteFile(filepath.Join(legacy, name), []byte("[]"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := MigrateLegacy(legacy, current); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	for _, name := range []string{samplesFile, runsFile} {
+		if _, err := os.Stat(filepath.Join(current, name)); err != nil {
+			t.Fatalf("%s not moved: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("legacy dir still there: %v", err)
+	}
+	// A store that already holds data must not be overwritten by a second run.
+	if err := os.WriteFile(filepath.Join(current, runsFile), []byte("[{\"task\":\"x\"}]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fresh := t.TempDir() + "/data"
+	_ = os.MkdirAll(fresh, 0o700)
+	_ = os.WriteFile(filepath.Join(fresh, runsFile), []byte("[]"), 0o600)
+	if err := MigrateLegacy(fresh, current); err != nil {
+		t.Fatalf("second migrate: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(current, runsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "[{\"task\":\"x\"}]" {
+		t.Fatalf("existing store was overwritten: %s", data)
+	}
+}
