@@ -8,27 +8,11 @@ templ AccountsPage(d page) {
 	@Shell(d.shellData(), accountsContent(d))
 }
 
-// accountsContent is the page body inside the shell's <main>.
+// accountsContent is the page body inside the shell's <main>. The dialog CSS
+// lives in the shell's stylesheet: a partial navigation writes #main one
+// top-level node at a time, so a page body must be a single element or the
+// leading <style> would be overwritten by the section that follows it.
 templ accountsContent(d page) {
-	<style>
-	.acct-dialog{border:0;padding:0;margin:0;background:transparent;color:inherit;width:100%;height:100%;max-width:none;max-height:none;position:fixed;inset:0}
-	.acct-dialog::backdrop{background:hsl(222 47% 11% / .55)}
-	.acct-dialog .dlg{display:flex;align-items:center;justify-content:center;min-height:100%;padding:1rem}
-	.acct-dialog .uk-modal-dialog{width:28rem;max-width:100%;padding:0;margin:0;opacity:1;transform:none;border-radius:var(--radius);border:1px solid hsl(var(--border));background:hsl(var(--card));box-shadow:0 20px 50px hsl(222 47% 11% / .28)}
-	.acct-dialog .uk-modal-header{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.25rem .9rem;border-bottom:1px solid hsl(var(--border))}
-	.acct-dialog .uk-modal-title{font-size:1rem;font-weight:600}
-	.acct-modal-body{padding:1.1rem 1.25rem 1.25rem}
-	.acct-steps{justify-content:flex-start;margin:0 0 1rem;padding:0;list-style:none}
-	.acct-steps a{color:inherit}
-	.acct-foot{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;margin-top:1.1rem;padding-top:.9rem;border-top:1px solid hsl(var(--border))}
-	.acct-link{margin-top:.6rem;padding:.55rem .7rem;border-radius:8px;background:hsl(var(--muted));border:1px solid hsl(var(--border));word-break:break-all;font-family:var(--mono);font-size:.75rem}
-	.acct-status{margin-top:.85rem;min-height:1.5rem}
-	.acct-alert-slot{padding:0 1.25rem}
-	.acct-alert-slot:empty{display:none}
-	.acct-alert-slot .uk-alert{margin-top:1rem}
-	.acct-foot-line{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.85rem 1.25rem;border-top:1px solid hsl(var(--border));font-size:.78rem;color:hsl(var(--muted-foreground))}
-	.acct-foot-line b{color:hsl(var(--foreground));font-weight:600}
-	</style>
 	<section class="page active" data-page="accounts">
 		<form id="accounts-csrf" hidden><input type="hidden" name="csrf" value={ d.CSRF }/></form>
 
@@ -187,9 +171,9 @@ templ AccountsTable(d page) {
 					</tbody>
 				</table>
 			</div>
-			<div class="acct-foot-line">
+			<div class="card-foot-line">
 				<span>显示 <b class="num">{ len(d.Accounts) }</b> 个账号 · 共 <b class="num">{ d.Counts.Total }</b> 个</span>
-				<span>冷却 { d.Counts.Cooling } · 禁用 { d.Counts.Disabled } · 可用 { d.Counts.Ready }</span>
+				<span>冷却 <b class="num">{ d.Counts.Cooling }</b> · 禁用 <b class="num">{ d.Counts.Disabled }</b> · 可用 <b class="num">{ d.Counts.Ready }</b></span>
 			</div>
 		} else {
 			<div class="empty">

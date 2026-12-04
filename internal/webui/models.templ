@@ -64,7 +64,13 @@ templ modelsContent(d page) {
 									</td>
 									<td class="num" title={ "上下文窗口 " + formatTokens(row.ContextWindow) + " tokens" }>{ formatTokens(row.ContextWindow) }</td>
 									<td class="num" title={ "最大输出 " + formatTokens(row.MaxOutput) + " tokens" }>{ formatTokens(row.MaxOutput) }</td>
-									<td class="uk-text-right"><span class="uk-badge uk-badge-secondary">{ formatMultiplier(row.Multiplier) }</span></td>
+									<td class="uk-text-right">
+										if row.HasMultiplier {
+											<span class="uk-badge uk-badge-secondary">{ formatMultiplier(row.Multiplier, true) }</span>
+										} else {
+											<span class="uk-badge uk-badge-secondary t-dim" title="上游模型目录里这个模型的 credits 字段为空">—</span>
+										}
+									</td>
 									<td class="cell-sub nowrap" title={ formatEfforts(row.Efforts) }>{ formatEfforts(row.Efforts) }</td>
 									<td class="uk-text-right">
 										<button type="button" class="uk-btn uk-btn-default uk-btn-sm num" aria-label={ "查看 " + row.Model + " 的可用账号" } data-on-click={ "@get('/ui/models/avail?model=" + url.QueryEscape(row.Model) + "')" }>{ row.AvailableCount } / { row.Total } 可用</button>
@@ -76,7 +82,11 @@ templ modelsContent(d page) {
 				</div>
 				<div class="card-foot-line">
 					<span>共 <b class="num">{ len(d.ModelRows) }</b> 个模型 · <b class="num">{ d.ModelAccounts }</b> 个账号参与并集</span>
-					<span>上下文档位与倍率来自上游模型目录；目录未返回的字段显示为 —</span>
+					if modelsWithoutMultiplier(d.ModelRows) > 0 {
+						<span>倍率取自上游模型目录的 credits 字段；<b class="num">{ modelsWithoutMultiplier(d.ModelRows) }</b> 个模型上游未返回倍率，显示为 —</span>
+					} else {
+						<span>上下文档位与倍率来自上游模型目录；目录未返回的字段显示为 —</span>
+					}
 				</div>
 			</div>
 

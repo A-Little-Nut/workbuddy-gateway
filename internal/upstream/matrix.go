@@ -3,6 +3,7 @@ package upstream
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,10 +34,15 @@ type ModelUsage struct {
 	MaxOutput     int64 `json:"maxOutput,omitempty"`
 	// Efforts lists the thinking levels the model accepts, first non-empty
 	// catalogue entry wins. Empty means the catalogue did not say.
-	Efforts    []string `json:"efforts,omitempty"`
-	Multiplier float64  `json:"multiplier,omitempty"`
-	Available  []string `json:"available"` // account uids, sorted
-	Missing    []string `json:"missing"`   // account uids, sorted
+	Efforts []string `json:"efforts,omitempty"`
+	// Multiplier is the billing rate the catalogue reported, and HasMultiplier
+	// says whether it reported one at all. The number alone cannot carry that:
+	// "x0.00" is a real free model, while a missing "credits" field is unknown,
+	// and the model page draws an em dash only for the second case.
+	Multiplier    float64  `json:"multiplier,omitempty"`
+	HasMultiplier bool     `json:"hasMultiplier,omitempty"`
+	Available     []string `json:"available"` // account uids, sorted
+	Missing       []string `json:"missing"`   // account uids, sorted
 }
 
 // ModelMatrixResult is the matrix plus the per-account problems met while
@@ -124,10 +130,14 @@ func (c *Client) ModelMatrix(ctx context.Context, accounts []AccountRef) (*Model
 				byModel[id] = usage
 				available[id] = map[string]bool{}
 			}
-			// First non-zero rate wins; the catalogue sometimes reports a bare
-			// zero for a model another account prices properly.
-			if usage.Multiplier == 0 {
-				usage.Multiplier = multiplierFromCredits(m.Credits)
+			// First reported rate wins, but a reported zero can still be
+			// replaced by a later non-zero: a catalogue entry with "x0.00" for
+			// a model another account prices is a placeholder, not a free
+			// model. A rate nobody reported leaves HasMultiplier false, which
+			// is what the page renders as "—".
+			if rate, reported := multiplierFromCredits(m.Credits); reported &&
+				(!usage.HasMultiplier || (usage.Multiplier == 0 && rate > 0)) {
+				usage.Multiplier, usage.HasMultiplier = rate, true
 			}
 			// Same rule for the metadata only some catalogues carry: a later
 			// account cannot blank a value an earlier one supplied, and a model
@@ -200,24 +210,33 @@ func dedupeAccounts(accounts []AccountRef) ([]AccountRef, []string) {
 	return refs, warnings
 }
 
-// multiplierFromCredits turns the catalogue's billing rate into a number. The
-// upstream ships display text such as "1x" or "0.5x", so a trailing x/倍 is
-// dropped; anything that is not then a plain non-negative number is treated as
-// unknown (0) instead of guessed.
-func multiplierFromCredits(s string) float64 {
-	s = strings.TrimSpace(s)
-	for _, suffix := range [...]string{"x", "X", "倍"} {
-		s = strings.TrimSuffix(s, suffix)
-	}
+// multiplierFromCredits turns the catalogue's billing rate into a number.
+//
+// The field is display text, not a number, and the console catalogue writes it
+// three ways in one response: "x0.29 credits", "x0.08" and "x0.00" — the x is
+// a prefix (a multiplication sign), and some entries append the unit "credits".
+// The older shape ("1x", "0.5X", "2 倍") still occurs, so a trailing x/倍 is
+// stripped too. Whatever remains must parse as a non-negative number; the
+// second result says whether the catalogue reported a rate at all, which is
+// what separates a real "×0" (free model) from "—" (nothing reported).
+// Guessing a rate is never an option here.
+func multiplierFromCredits(s string) (float64, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return 0
+		return 0, false
+	}
+	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(s, "x"), "X"))
+	for _, suffix := range [...]string{"credits", "credit", "x", "X", "倍"} {
+		s = strings.TrimSpace(strings.TrimSuffix(s, suffix))
+	}
+	if s == "" {
+		return 0, false
 	}
 	v, err := strconv.ParseFloat(s, 64)
-	if err != nil || v <= 0 {
-		return 0
+	if err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
 	}
-	return v
+	return v, true
 }
 
 // modelVendors labels model ids with the vendor that publishes them. The

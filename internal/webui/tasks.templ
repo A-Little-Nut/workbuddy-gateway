@@ -12,23 +12,11 @@ templ TasksPage(d page) {
 	@Shell(d.shellData(), tasksContent(d))
 }
 
-// tasksContent is the page body inside the shell's <main>.
+// tasksContent is the page body inside the shell's <main>. The card grid CSS
+// lives in the shell's stylesheet: a partial navigation writes #main one
+// top-level node at a time, so a page body must be a single element or the
+// leading <style> would be overwritten by the section that follows it.
 templ tasksContent(d page) {
-	<style>
-	.tasks-grid{display:grid;gap:1rem;grid-template-columns:repeat(3,minmax(0,1fr))}
-	.tasks-grid-2{display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr))}
-	.task-card{display:flex;flex-direction:column;gap:.45rem}
-	.task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem}
-	.task-actions{display:flex;flex:none;align-items:center;gap:.35rem}
-	.task-meta{font-size:.78rem;line-height:1.45;color:hsl(var(--muted-foreground))}
-	.tasks-alert-slot{padding:0}
-	.tasks-alert-slot:empty{display:none}
-	.tasks-alert-slot .uk-alert{margin-bottom:1rem}
-	.tasks-hint{display:flex;align-items:center;gap:.35rem;font-size:.75rem;color:hsl(var(--muted-foreground))}
-	@media (max-width:1023px){
-	  .tasks-grid,.tasks-grid-2{grid-template-columns:minmax(0,1fr)}
-	}
-	</style>
 	<section class="page active" data-page="tasks">
 		<form id="tasks-csrf" hidden><input type="hidden" name="csrf" value={ d.CSRF }/></form>
 

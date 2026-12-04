@@ -290,8 +290,10 @@ uk-select .uk-dropdown-nav>li>a{border-radius:var(--radius-sm);font-size:.85rem}
 .acct-qr{display:flex;align-items:flex-start;gap:.9rem;margin-bottom:.85rem;padding:.85rem;border-radius:var(--radius-sm);background:hsl(var(--muted));border:1px solid hsl(var(--border))}
 .acct-qr img{display:block;flex:none;width:8.5rem;height:8.5rem;border-radius:8px;background:#fff;padding:.35rem}
 .acct-qr-side{display:flex;flex-direction:column;gap:.4rem;min-width:0}
-/* 表格底部统计条：模型页与积分页共用，账号页沿用页面内的 .acct-foot-line */
-.card-foot-line{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.85rem 1.25rem;border-top:1px solid hsl(var(--border));font-size:.78rem;color:hsl(var(--muted-foreground))}
+/* 表格底部统计条：模型页、积分页、账号页共用。两段统计各是一个 flex 子项，
+   所以数字和文字不会被拆到两行（窄屏时整段换行）；字号与颜色固定为说明文字，
+   不受页面正文样式影响。 */
+.card-foot-line{display:flex;align-items:center;justify-content:space-between;gap:.3rem 1rem;flex-wrap:wrap;padding:.85rem 1.25rem;border-top:1px solid hsl(var(--border));font-size:.78rem;line-height:1.5;color:hsl(var(--muted-foreground))}
 .card-foot-line b{color:hsl(var(--foreground));font-weight:600}
 .toast-host{position:fixed;left:50%;bottom:1.5rem;transform:translateX(-50%);z-index:90;
   display:flex;flex-direction:column;gap:.5rem;align-items:center;pointer-events:none}
@@ -313,6 +315,41 @@ body[data-view="login"] main{padding:0}
 .login-card{width:100%;max-width:23rem}
 .login-brand{display:flex;align-items:center;gap:.6rem;font-weight:600;margin-bottom:1.25rem}
 
+/* ───────── 账号页 / 任务页（原先内联在页面体里的 <style>） ─────────
+   这些规则原先写在页面组件自己的 <style> 里。切页时 Datastar 用一次 innerHTML
+   写入 #main，而这个写入是「按 fragment 的每个顶层节点各写一次」：页面体若是
+   <style> + <section> 两个顶层节点，前一个（样式表）会被后一个覆盖掉，于是切页
+   之后整页排版退回无样式状态。样式表本身是静态的，放进 shell 这份唯一文档级
+   样式表就不会随局部替换丢失，页面体也保持单根节点。设置页的样式仍留在
+   <section> 内部——那是一个顶层节点，样式随它一起写入，不受这条限制影响。 */
+/* 账号页：添加账号对话框 */
+.acct-dialog{border:0;padding:0;margin:0;background:transparent;color:inherit;width:100%;height:100%;max-width:none;max-height:none;position:fixed;inset:0}
+.acct-dialog::backdrop{background:hsl(222 47% 11% / .55)}
+.acct-dialog .dlg{display:flex;align-items:center;justify-content:center;min-height:100%;padding:1rem}
+.acct-dialog .uk-modal-dialog{width:28rem;max-width:100%;padding:0;margin:0;opacity:1;transform:none;border-radius:var(--radius);border:1px solid hsl(var(--border));background:hsl(var(--card));box-shadow:0 20px 50px hsl(222 47% 11% / .28)}
+.acct-dialog .uk-modal-header{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.25rem .9rem;border-bottom:1px solid hsl(var(--border))}
+.acct-dialog .uk-modal-title{font-size:1rem;font-weight:600}
+.acct-modal-body{padding:1.1rem 1.25rem 1.25rem}
+.acct-steps{justify-content:flex-start;margin:0 0 1rem;padding:0;list-style:none}
+.acct-steps a{color:inherit}
+.acct-foot{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;margin-top:1.1rem;padding-top:.9rem;border-top:1px solid hsl(var(--border))}
+.acct-link{margin-top:.6rem;padding:.55rem .7rem;border-radius:8px;background:hsl(var(--muted));border:1px solid hsl(var(--border));word-break:break-all;font-family:var(--mono);font-size:.75rem}
+.acct-status{margin-top:.85rem;min-height:1.5rem}
+.acct-alert-slot{padding:0 1.25rem}
+.acct-alert-slot:empty{display:none}
+.acct-alert-slot .uk-alert{margin-top:1rem}
+/* 任务页：三张任务卡与两组记录表 */
+.tasks-grid{display:grid;gap:1rem;grid-template-columns:repeat(3,minmax(0,1fr))}
+.tasks-grid-2{display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr))}
+.task-card{display:flex;flex-direction:column;gap:.45rem}
+.task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem}
+.task-actions{display:flex;flex:none;align-items:center;gap:.35rem}
+.task-meta{font-size:.78rem;line-height:1.45;color:hsl(var(--muted-foreground))}
+.tasks-alert-slot{padding:0}
+.tasks-alert-slot:empty{display:none}
+.tasks-alert-slot .uk-alert{margin-bottom:1rem}
+.tasks-hint{display:flex;align-items:center;gap:.35rem;font-size:.75rem;color:hsl(var(--muted-foreground))}
+
 /* ───────────────────────── 响应式 ───────────────────────── */
 @media (max-width:1023px){
   .shell{grid-template-columns:minmax(0,1fr)}
@@ -325,6 +362,8 @@ body[data-view="login"] main{padding:0}
   main{padding:1.1rem 1rem 2rem}
   .topbar{padding:0 .85rem}
   .kpi-grid,.kpi-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tasks-grid,.tasks-grid-2{grid-template-columns:minmax(0,1fr)}
+  .acct-dialog .uk-modal-dialog{width:100%}
 }
 @media (max-width:560px){
   .kpi-grid,.kpi-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -359,7 +398,7 @@ body[data-view="login"] main{padding:0}
 	      <nav class="crumb" aria-label="面包屑">
 	        <span class="crumb-root">WorkBuddy 网关</span>
 	        <span aria-hidden="true">/</span>
-	        <b>{ d.Title }</b>
+	        @crumbTitle(d)
 	      </nav>
 	      <button class="uk-btn uk-btn-default uk-btn-sm uk-btn-icon" id="theme-btn" uk-tooltip="title: 切换深浅主题; pos: bottom" aria-label="切换到深色" onclick="wbToggleTheme()">
 	        <uk-icon icon="moon" width="15" height="15" stroke-width="1.8"></uk-icon>
@@ -555,10 +594,41 @@ body[data-view="login"] main{padding:0}
 	      addChip(e.target);
 	    });
 	  })();
+	  /* Icon repair. Franken's <uk-icon> is a Lit element: it builds its <svg>
+	     once, on its first update, and keeps it as a child of itself. A morph
+	     merge rewrites an existing subtree from parsed HTML, and the incoming
+	     markup has an empty <uk-icon> — so idiomorph removes that <svg> behind
+	     Lit's back. Lit is not told, and asking it for another update does not
+	     help either: lit-html sees the same node it already committed and
+	     decides nothing changed. That is the sidebar losing every icon after
+	     the first click. Replacing the emptied element with a fresh one makes
+	     the browser upgrade it from scratch, which is the only way to get the
+	     glyph back without touching the icon library or inventing markup.
+	     The observer covers every merge mode and every page, not the
+	     navigation path alone; the WeakSet keeps a glyph that cannot render at
+	     all (a typo in an icon name) from being retried in a loop. */
+	  var iconRetried = new WeakSet();
+	  window.wbRepairIcons = function () {
+	    var icons = document.querySelectorAll("uk-icon");
+	    for (var i = 0; i < icons.length; i++) {
+	      var el = icons[i];
+	      /* A rendered icon holds its <svg>; that is also the signal to forget
+	         an earlier repair, so the next morph can be repaired again. */
+	      if (el.firstElementChild) { iconRetried.delete(el); continue; }
+	      if (iconRetried.has(el)) continue;   // one attempt produced no glyph
+	      if (!el.hasUpdated) continue;        // Lit upgrades on insertion
+	      var fresh = el.cloneNode(false);
+	      iconRetried.add(fresh);
+	      el.replaceWith(fresh);
+	    }
+	  };
+	  new MutationObserver(function () { window.wbRepairIcons(); })
+	    .observe(document.body, { childList: true, subtree: true });
 	  /* Sidebar navigation. A click is a Datastar @get: the server answers
-	     with patch events for #main and #nav, so the document, the theme and
-	     every helper above survive. The browser's own navigation is the one
-	     thing that would replace the document — it is what this removes. */
+	     with patch events for #main, #nav and the breadcrumb, so the document,
+	     the theme and every helper above survive. The browser's own navigation
+	     is the one thing that would replace the document — it is what this
+	     removes. */
 	  var navProgress = document.getElementById("nav-progress");
 	  var navTimer = 0;
 	  var navPending = null;   // {href, view, push, failed, elId}
@@ -665,6 +735,14 @@ func navHref(view string) string { return "/ui/" + view }
 // sidebar's data-doc-title both carry it, so a partial navigation can update
 // the tab without rendering a document.
 func docTitle(d ShellData) string { return d.Title + " · WorkBuddy 网关" }
+
+// crumbTitle is the breadcrumb's current view. It is a separate element so a
+// partial navigation can patch just its text: only #main and #nav are replaced
+// there, so a title baked into the topbar would keep naming the view the
+// document was first loaded with (the "总览" crumb over the "任务" page).
+templ crumbTitle(d ShellData) {
+	<b id="crumb-view">{ d.Title }</b>
+}
 
 // navLinkID names one sidebar link. The client uses it to replay a history
 // entry and to tell which Datastar request a stream event belongs to.

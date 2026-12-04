@@ -93,9 +93,11 @@ func TestModelMatrixMergesCatalogues(t *testing.T) {
 		// Shared model first (2 accounts), then the singles by name.
 		// The fixture catalogue reports maxOutputTokens=4096 for every entry;
 		// context window and efforts stay zero/empty because it does not.
-		{Model: "gpt-5", Vendor: "openai", MaxOutput: 4096, Multiplier: 1.5, Available: []string{"acct-a", "acct-b"}, Missing: []string{}},
-		{Model: "claude-sonnet-4", Vendor: "anthropic", MaxOutput: 4096, Multiplier: 2, Available: []string{"acct-a"}, Missing: []string{"acct-b"}},
-		{Model: "deepseek-v4-flash", Vendor: "deepseek", MaxOutput: 4096, Multiplier: 0, Available: []string{"acct-b"}, Missing: []string{"acct-a"}},
+		{Model: "gpt-5", Vendor: "openai", MaxOutput: 4096, Multiplier: 1.5, HasMultiplier: true, Available: []string{"acct-a", "acct-b"}, Missing: []string{}},
+		{Model: "claude-sonnet-4", Vendor: "anthropic", MaxOutput: 4096, Multiplier: 2, HasMultiplier: true, Available: []string{"acct-a"}, Missing: []string{"acct-b"}},
+		// No credits field in either catalogue: the rate stays unknown, which
+		// the page renders as an em dash rather than a guessed 1x.
+		{Model: "deepseek-v4-flash", Vendor: "deepseek", MaxOutput: 4096, Multiplier: 0, HasMultiplier: false, Available: []string{"acct-b"}, Missing: []string{"acct-a"}},
 	}
 	if !reflect.DeepEqual(got.Models, want) {
 		t.Fatalf("matrix mismatch\n got: %+v\nwant: %+v", got.Models, want)
@@ -249,21 +251,37 @@ func TestModelMatrixLimitsConcurrency(t *testing.T) {
 	}
 }
 
-// The multiplier arrives as display text, not a number.
+// The multiplier arrives as display text, not a number, and the console
+// catalogue writes it as "x0.29 credits" while older shapes use "1x" or "2 倍".
+// The second result separates "reported as zero" from "not reported".
 func TestMultiplierFromCredits(t *testing.T) {
-	for in, want := range map[string]float64{
-		"1x":    1,
-		"0.5X":  0.5,
-		"2 倍":   2,
-		"2":     2,
-		"":      0,
-		"0":     0,
-		"free":  0,
-		"-1":    0,
-		"1.25x": 1.25,
+	for in, want := range map[string]struct {
+		value float64
+		known bool
+	}{
+		// the shape the console catalogue actually serves (see the models page)
+		"x0.29 credits":   {0.29, true},
+		"x0.29":           {0.29, true},
+		" x0.03 credits ": {0.03, true},
+		"x1.00":           {1, true},
+		"x0.00":           {0, true},
+		// older shapes that must keep working
+		"1x":    {1, true},
+		"0.5X":  {0.5, true},
+		"2 倍":   {2, true},
+		"2":     {2, true},
+		"1.25x": {1.25, true},
+		// nothing to parse stays unknown instead of becoming a guessed rate
+		"":     {0, false},
+		"free": {0, false},
+		"-1":   {0, false},
+		"x":    {0, false},
+		"NaN":  {0, false},
 	} {
-		if got := multiplierFromCredits(in); got != want {
-			t.Fatalf("multiplierFromCredits(%q) = %v, want %v", in, got, want)
+		got, known := multiplierFromCredits(in)
+		if got != want.value || known != want.known {
+			t.Fatalf("multiplierFromCredits(%q) = (%v, %v), want (%v, %v)",
+				in, got, known, want.value, want.known)
 		}
 	}
 }
@@ -292,8 +310,11 @@ func TestModelMatrixCarriesCatalogueMetadata(t *testing.T) {
 		"token-a": `{"code":0,"data":{"models":[
 			{"id":"claude-sonnet-4","maxInputTokens":200000,"maxOutputTokens":64000,"credits":"2x",
 			 "reasoning":{"defaultEffort":"high","supportedEfforts":["low","medium","high"]}},
-			{"id":"gpt-5","maxInputTokens":128000,"maxOutputTokens":16384,"credits":"1x"}
-		],"agents":[{"name":"cli","models":["claude-sonnet-4","gpt-5"]}]}}`,
+			{"id":"gpt-5","maxInputTokens":128000,"maxOutputTokens":16384,"credits":"1x"},
+			{"id":"glm-5.3-flash","maxOutputTokens":32768,"credits":"x0.08 credits"},
+			{"id":"hy4flash-free","maxOutputTokens":32768,"credits":"x0.00"},
+			{"id":"auto","maxOutputTokens":32000}
+		],"agents":[{"name":"cli","models":["claude-sonnet-4","gpt-5","glm-5.3-flash","hy4flash-free","auto"]}]}}`,
 		"token-b": `{"code":0,"data":{"models":[
 			{"id":"claude-sonnet-4","maxOutputTokens":4096},
 			{"id":"gpt-5","maxOutputTokens":32000,"credits":"3x",
@@ -307,8 +328,8 @@ func TestModelMatrixCarriesCatalogueMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ModelMatrix: %v", err)
 	}
-	if len(got.Models) != 2 {
-		t.Fatalf("got %d models, want 2: %+v", len(got.Models), got.Models)
+	if len(got.Models) != 5 {
+		t.Fatalf("got %d models, want 5: %+v", len(got.Models), got.Models)
 	}
 	byID := make(map[string]ModelUsage, len(got.Models))
 	for _, m := range got.Models {
@@ -345,5 +366,24 @@ func TestModelMatrixCarriesCatalogueMetadata(t *testing.T) {
 	}
 	if gpt.Multiplier != 1 {
 		t.Fatalf("gpt multiplier = %v, want the first non-zero 1", gpt.Multiplier)
+	}
+
+	// The console catalogue's real shape: a leading x and an optional trailing
+	// unit. "x0.08 credits" must read as 0.08, and a reported "x0.00" is a free
+	// model, not a missing rate.
+	flash := byID["glm-5.3-flash"]
+	if flash.Multiplier != 0.08 || !flash.HasMultiplier {
+		t.Fatalf("glm-5.3-flash multiplier = (%v, %v), want (0.08, true)",
+			flash.Multiplier, flash.HasMultiplier)
+	}
+	free := byID["hy4flash-free"]
+	if free.Multiplier != 0 || !free.HasMultiplier {
+		t.Fatalf("hy4flash-free multiplier = (%v, %v), want (0, true)",
+			free.Multiplier, free.HasMultiplier)
+	}
+	auto := byID["auto"]
+	if auto.Multiplier != 0 || auto.HasMultiplier {
+		t.Fatalf("auto multiplier = (%v, %v), want (0, false) because the catalogue reported none",
+			auto.Multiplier, auto.HasMultiplier)
 	}
 }

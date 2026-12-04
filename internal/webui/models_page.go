@@ -43,7 +43,9 @@ type modelAccount struct {
 
 // modelRow is one table row. The catalogue metadata travels with the matrix
 // row; a value the upstream did not report stays zero and the template renders
-// an em dash instead of a guess.
+// an em dash instead of a guess. HasMultiplier is what separates "reported 0"
+// (a free model) from "not reported" for the one field where zero is a
+// legitimate value.
 type modelRow struct {
 	Model          string
 	Vendor         string
@@ -51,6 +53,7 @@ type modelRow struct {
 	MaxOutput      int64
 	Efforts        []string
 	Multiplier     float64
+	HasMultiplier  bool
 	AvailableCount int
 	Total          int
 	Available      []modelAccount
@@ -259,6 +262,7 @@ func buildModelRows(res *upstream.ModelMatrixResult, statuses []pool.Status) []m
 			MaxOutput:      usage.MaxOutput,
 			Efforts:        usage.Efforts,
 			Multiplier:     usage.Multiplier,
+			HasMultiplier:  usage.HasMultiplier,
 			AvailableCount: len(usage.Available),
 			Total:          len(usage.Available) + len(usage.Missing),
 			Available:      make([]modelAccount, 0, len(usage.Available)),
@@ -348,4 +352,17 @@ func formatEfforts(efforts []string) string {
 		return "—"
 	}
 	return strings.Join(efforts, " · ")
+}
+
+// modelsWithoutMultiplier counts rows whose catalogue entry carried no
+// credits field. The page states that count instead of letting a column of em
+// dashes look like a rendering fault.
+func modelsWithoutMultiplier(rows []modelRow) int {
+	n := 0
+	for _, row := range rows {
+		if !row.HasMultiplier {
+			n++
+		}
+	}
+	return n
 }

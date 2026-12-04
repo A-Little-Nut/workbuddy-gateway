@@ -27,8 +27,27 @@ func TestPageRoutesAnswerDatastarWithPatches(t *testing.T) {
 			if main.fields["mergeMode"] != "inner" {
 				t.Fatalf("#main merge mode = %q, want inner", main.fields["mergeMode"])
 			}
+			// The client applies an `inner` merge as one innerHTML assignment per
+			// top-level node, so a body that starts with <style> gets its
+			// stylesheet overwritten by the element after it. That is how every
+			// page-local <style> vanished on navigation; all CSS now lives in
+			// the shell's one stylesheet.
+			if body := strings.TrimSpace(main.fields["fragments"]); strings.HasPrefix(body, "<style") {
+				t.Fatalf("#main fragment starts with a top-level <style>: %s", excerpt(body, "<"))
+			}
 			if !strings.Contains(main.fields["fragments"], "<h1>"+v.title+"</h1>") {
 				t.Fatalf("#main fragment does not carry the %s body: %s", name, main.fields["fragments"])
+			}
+
+			// The topbar is never re-rendered as a whole, so the breadcrumb needs
+			// its own patch or it keeps naming the first view for the rest of the
+			// session.
+			crumb := patchFor(t, events, "#crumb-view")
+			if crumb.fields["mergeMode"] != "outer" {
+				t.Fatalf("#crumb-view merge mode = %q, want outer", crumb.fields["mergeMode"])
+			}
+			if want := `<b id="crumb-view">` + v.title + `</b>`; crumb.fields["fragments"] != want {
+				t.Fatalf("#crumb-view fragment = %q, want %q", crumb.fields["fragments"], want)
 			}
 
 			nav := patchFor(t, events, "#nav")

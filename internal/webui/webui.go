@@ -533,16 +533,28 @@ func (s *Server) viewPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // patchView answers a sidebar navigation with patch events: the page body goes
-// into #main and the sidebar is re-rendered so exactly one entry stays active.
+// into #main, the sidebar is re-rendered so exactly one entry stays active and
+// the breadcrumb is replaced so the topbar names the view that is now shown.
 // The sidebar element also carries the view name, the path and the document
 // title, which is what the client pushes into history and document.title. No
 // document is sent, so the theme, the sidebar markup and every global helper
 // survive the switch — a white flash needs a document replacement, and this
 // path never performs one.
+//
+// Each body is one top-level element on purpose: the client applies an `inner`
+// merge as one innerHTML assignment per top-level node of the fragment, so a
+// second root would silently replace the first (that is how a page-local
+// <style> used to disappear on every switch).
 func (s *Server) patchView(w http.ResponseWriter, d ShellData, body templ.Component) {
 	nav, err := fragment(navList(d))
 	if err != nil {
 		log.Printf("ERR: [ui] render nav: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	crumb, err := fragment(crumbTitle(d))
+	if err != nil {
+		log.Printf("ERR: [ui] render crumb: %v", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -557,6 +569,10 @@ func (s *Server) patchView(w http.ResponseWriter, d ShellData, body templ.Compon
 	// second click works even before the mutation observer has processed the
 	// patch. Only the active class and the data-* state actually change.
 	sse.mergeFragments("#nav", "morph", nav)
+	// The breadcrumb lives in the topbar, which the navigation never re-renders
+	// as a whole; without this patch it keeps naming the view the document was
+	// loaded with ("总览" over a "任务" page).
+	sse.mergeFragments("#crumb-view", "outer", crumb)
 	sse.mergeFragments("#main", "inner", content)
 }
 
@@ -779,10 +795,12 @@ func formatAmount(v int64) string {
 	return b.String()
 }
 
-// formatMultiplier prints the billing rate the catalogue returned. A missing
-// rate stays an em dash instead of becoming a made-up 1x.
-func formatMultiplier(v float64) string {
-	if v <= 0 {
+// formatMultiplier prints the billing rate the catalogue returned. known is
+// the catalogue's own answer to "did you report one": a reported zero is a
+// free model and prints "×0", while an unreported rate stays an em dash
+// instead of becoming a made-up 1x.
+func formatMultiplier(v float64, known bool) string {
+	if !known {
 		return "—"
 	}
 	return "×" + strconv.FormatFloat(v, 'f', -1, 64)
