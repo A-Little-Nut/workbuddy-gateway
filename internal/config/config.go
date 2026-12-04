@@ -21,6 +21,7 @@ type Config struct {
 	Models    []string  `json:"models"`
 	RateLimit RateLimit `json:"rate_limit"`
 	Prompt    Prompt    `json:"prompt"`
+	Features  Features  `json:"features"`
 	Upstream  Upstream  `json:"upstream"`
 	Pool      Pool      `json:"pool"`
 	UI        UI        `json:"ui"`
@@ -49,6 +50,89 @@ const (
 type Prompt struct {
 	Mode string `json:"mode"`
 	Text string `json:"text"`
+}
+
+// SanitizeRewrite is one literal replacement the outbound payload sanitiser
+// applies: every occurrence of From becomes To.
+//
+// The pair is an object rather than a two-element array because a positional
+// array of ["from","to"] is easy to write backwards and impossible to read once
+// the file holds more than one entry.
+type SanitizeRewrite struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// Features holds the operator-extended fingerprint lists.
+//
+// The built-in lists live in internal/upstream and change with the release;
+// these two keys are for the words the upstream adds between releases. A
+// feature is a pre-check trigger: any request body containing one enters the
+// sanitiser. A rewrite is the actual edit. A new upstream blocklist word
+// therefore usually needs both: the feature to route the request into the
+// sanitiser, and the rewrite to change the word.
+type Features struct {
+	SanitizeExtraFeatures []string          `json:"sanitize_extra_features"`
+	SanitizeExtraRewrites []SanitizeRewrite `json:"sanitize_extra_rewrites"`
+}
+
+// MarshalJSON writes an unset list as an empty array. A nil slice would encode
+// as null, and "sanitize_extra_features": null reads like a broken key in a
+// file the operator is meant to edit by hand. Load accepts both shapes.
+func (f Features) MarshalJSON() ([]byte, error) {
+	features := f.SanitizeExtraFeatures
+	if features == nil {
+		features = []string{}
+	}
+	rewrites := f.SanitizeExtraRewrites
+	if rewrites == nil {
+		rewrites = []SanitizeRewrite{}
+	}
+	return json.Marshal(struct {
+		SanitizeExtraFeatures []string          `json:"sanitize_extra_features"`
+		SanitizeExtraRewrites []SanitizeRewrite `json:"sanitize_extra_rewrites"`
+	}{features, rewrites})
+}
+
+// Limits on the operator-supplied lists. Validate rejects anything outside
+// them instead of trimming it: a silently dropped entry looks configured while
+// the gateway keeps sending the fingerprint upstream.
+const (
+	// MaxSanitizeExtraItems bounds each list.
+	MaxSanitizeExtraItems = 64
+	// MaxSanitizeExtraLen bounds one string. The sanitiser runs
+	// strings.ReplaceAll over every message, tool description and tool
+	// argument, so a kilobyte-long "word" is a pasted paragraph, not a
+	// fingerprint.
+	MaxSanitizeExtraLen = 512
+)
+
+// FeatureList returns the extra features with surrounding whitespace removed,
+// which is the form the sanitiser consumes. Validate rejects blank entries, so
+// no entry is dropped here.
+func (f Features) FeatureList() []string {
+	if len(f.SanitizeExtraFeatures) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(f.SanitizeExtraFeatures))
+	for _, raw := range f.SanitizeExtraFeatures {
+		out = append(out, strings.TrimSpace(raw))
+	}
+	return out
+}
+
+// RewritePairs converts the configured rewrites to the [2]string table the
+// sanitiser consumes. Keeping the conversion here means internal/upstream
+// stays free of the JSON shape while the command keeps a one-line call.
+func (f Features) RewritePairs() [][2]string {
+	if len(f.SanitizeExtraRewrites) == 0 {
+		return nil
+	}
+	out := make([][2]string, 0, len(f.SanitizeExtraRewrites))
+	for _, rw := range f.SanitizeExtraRewrites {
+		out = append(out, [2]string{strings.TrimSpace(rw.From), strings.TrimSpace(rw.To)})
+	}
+	return out
 }
 
 // Upstream holds CodeBuddy endpoint settings.
@@ -325,11 +409,57 @@ func (c *Config) Validate() error {
 	default:
 		return fmt.Errorf("prompt.mode must be off, append or override, got %q", c.Prompt.Mode)
 	}
+	if err := c.validateFeatures(); err != nil {
+		return err
+	}
 	for kind, hours := range c.Tasks.Hours {
 		for _, h := range hours {
 			if h < 0 || h > 23 {
 				return fmt.Errorf("tasks.hours.%s: %d is not an hour of the day", kind, h)
 			}
+		}
+	}
+	return nil
+}
+
+// validateFeatures checks the operator-supplied fingerprint lists. Every
+// error names the entry by its JSON path (index included) because the file may
+// hold dozens of entries and "invalid rewrite" alone would not say which one.
+//
+// Blank and self-replacing entries are rejected rather than dropped: the
+// sanitiser skips them, so an operator who appended one would see the gateway
+// accept the save and keep sending the fingerprint upstream.
+func (c *Config) validateFeatures() error {
+	features := c.Features.SanitizeExtraFeatures
+	if len(features) > MaxSanitizeExtraItems {
+		return fmt.Errorf("features.sanitize_extra_features: %d entries, at most %d", len(features), MaxSanitizeExtraItems)
+	}
+	for i, raw := range features {
+		v := strings.TrimSpace(raw)
+		if v == "" {
+			return fmt.Errorf("features.sanitize_extra_features[%d]: string must not be empty", i)
+		}
+		if len(v) > MaxSanitizeExtraLen {
+			return fmt.Errorf("features.sanitize_extra_features[%d]: %d bytes, at most %d", i, len(v), MaxSanitizeExtraLen)
+		}
+	}
+	rewrites := c.Features.SanitizeExtraRewrites
+	if len(rewrites) > MaxSanitizeExtraItems {
+		return fmt.Errorf("features.sanitize_extra_rewrites: %d entries, at most %d", len(rewrites), MaxSanitizeExtraItems)
+	}
+	for i, rw := range rewrites {
+		from, to := strings.TrimSpace(rw.From), strings.TrimSpace(rw.To)
+		if from == "" {
+			return fmt.Errorf("features.sanitize_extra_rewrites[%d].from: string must not be empty", i)
+		}
+		if from == to {
+			return fmt.Errorf("features.sanitize_extra_rewrites[%d]: from and to are both %q; the rewrite must change at least one word or it does nothing", i, from)
+		}
+		if len(from) > MaxSanitizeExtraLen {
+			return fmt.Errorf("features.sanitize_extra_rewrites[%d].from: %d bytes, at most %d", i, len(from), MaxSanitizeExtraLen)
+		}
+		if len(to) > MaxSanitizeExtraLen {
+			return fmt.Errorf("features.sanitize_extra_rewrites[%d].to: %d bytes, at most %d", i, len(to), MaxSanitizeExtraLen)
 		}
 	}
 	return nil

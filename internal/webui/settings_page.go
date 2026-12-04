@@ -15,6 +15,7 @@ import (
 	"github.com/a-h/templ"
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/config"
+	"git.nite07.com/nite/workbuddy-gateway/internal/upstream"
 )
 
 // settingsPromptDefault is the fallback system message the payload builder
@@ -52,6 +53,9 @@ type settingRow struct {
 	Checked     bool
 	Options     []settingOption
 	Values      []string
+	// Pairs carries a from→to table: the editable rows of an extra-rewrite
+	// row or the read-only built-in table.
+	Pairs [][2]string
 	// Numeric restricts a chips row to whole numbers (the hour lists).
 	Numeric bool
 	// Step is the step attribute of a number control.
@@ -63,6 +67,11 @@ type settingRow struct {
 	ChipID      string
 	ChipInputID string
 	AddLabel    string
+	// PairField and PairBoxID are the pairs-row equivalent: PairField is the
+	// name prefix of the two inputs of a row ("<prefix>.from"/".to") and
+	// PairBoxID names the element the add/remove script appends to.
+	PairField string
+	PairBoxID string
 }
 
 // settingGroup is one card of the page. The six groups follow the signed-off
@@ -149,16 +158,48 @@ func rowSelect(field, name, hint, value string, options ...settingOption) settin
 	}
 }
 
-func rowChips(field, name, hint string, values []string, numeric bool) settingRow {
+func rowChips(field, name, hint, placeholder string, values []string, numeric bool) settingRow {
 	slug := strings.NewReplacer(".", "-", "_", "-").Replace(field)
 	row := settingRow{
 		Field: field, Key: field, Name: name, Hint: hint, Kind: "chips",
-		Values: values, Numeric: numeric,
+		Values: values, Numeric: numeric, Placeholder: placeholder,
 		ChipID: "chips-" + slug, ChipInputID: "input-" + slug,
 		AddLabel: "加入" + name,
 	}
 	return row
 }
+
+// rowPairs edits a list of from→to replacements. The two columns ride in two
+// parallel repeated form fields, so a row deleted in the browser removes both
+// halves and the server can zip them back without renumbering anything.
+func rowPairs(field, name, hint string, pairs [][2]string) settingRow {
+	slug := strings.NewReplacer(".", "-", "_", "-").Replace(field)
+	return settingRow{
+		Field: field, Key: field, Name: name, Hint: hint, Kind: "pairs",
+		Pairs: pairs, PairField: field, PairBoxID: "pairs-" + slug,
+	}
+}
+
+// rowSection is a sub-heading inside a group card. It carries no control: the
+// rows after it belong together, but the card is the unit that groups keys.
+func rowSection(name, hint string) settingRow {
+	return settingRow{Name: name, Hint: hint, Kind: "section"}
+}
+
+// rowReadonly shows the compiled-in fingerprint lists. They are not form
+// fields: the table follows the release, and showing it is what tells an
+// operator whether a word they are about to add is already covered.
+func rowReadonly(name, hint string, features []string, rewrites [][2]string) settingRow {
+	return settingRow{
+		Key: "只读", Name: name, Hint: hint, Kind: "readonly",
+		Values: features, Pairs: rewrites,
+	}
+}
+
+// The two read-only list lengths, formatted here so the template needs no
+// strconv import.
+func (r settingRow) featureCount() string { return strconv.Itoa(len(r.Values)) + " 条" }
+func (r settingRow) rewriteCount() string { return strconv.Itoa(len(r.Pairs)) + " 组" }
 
 func rowPrompt(name, hint string) settingRow {
 	return settingRow{Key: "只读", Name: name, Hint: hint, Kind: "prompt"}
@@ -185,7 +226,7 @@ func (r settingRow) controlClass() string {
 	switch r.Kind {
 	case "chips":
 		return "setting-control stack-control"
-	case "textarea":
+	case "textarea", "pairs", "readonly":
 		return "setting-control grow-control"
 	default:
 		return "setting-control"
@@ -214,7 +255,7 @@ func settingsGroups(cfg config.Config) []settingGroup {
 				rowPassword("api_key", "api_key", "API 密钥", "调用 /v1 时的 Bearer 密钥；留空表示保持当前密钥不变。", "留空保持当前密钥", "ctl-w-lg"),
 				rowText("auth_dir", "账号目录", "账号凭证目录；启动时加载，之后每 5 秒同步一次。", cfg.AuthDir, "ctl-w-lg"),
 				rowText("state_file", "状态文件", "冷却、熔断与计数落盘的位置。", cfg.StateFile, "ctl-w-lg"),
-				rowChips("models", "模型白名单", "对外暴露的模型 ID；留空表示全部可用。", cfg.Models, false),
+				rowChips("models", "模型白名单", "对外暴露的模型 ID；留空表示全部可用。", "模型 ID", cfg.Models, false),
 			},
 		},
 		{
@@ -250,8 +291,15 @@ func settingsGroups(cfg config.Config) []settingGroup {
 				),
 				rowText("upstream.device_token", "设备令牌", "覆盖内置设备令牌；留空使用内置派生。", cfg.Upstream.DeviceToken, "ctl-w"),
 				rowToggle("upstream.passthrough_ip", "透传客户端 IP", "把调用方 IP 透传给上游；关闭则使用本机地址。", cfg.Upstream.PassthroughIP),
+				rowSection("指纹净化", "上游按逐字匹配拦截客户端模板句；内置项随版本更新，这里补的词来自 config.json，叠加在内置项之上。"),
 				rowSelect("upstream.sanitize", "请求体净化", "清理客户端注入的模板句与工具描述，保持上游指纹一致；跟随内置默认即为开启。",
 					triStateValue(cfg.Upstream.Sanitize), triStateOptions()...),
+				rowChips("features.sanitize_extra_features", "额外特征串", "任一命中即进入净化；上游新增黑名单词时加一条特征串，不必改代码。",
+					"特征串", cfg.Features.SanitizeExtraFeatures, false),
+				rowPairs("features.sanitize_extra_rewrites", "额外替换对", "命中后逐字替换：原串换成替换串，只改一个词即可，不要整段重写语义。两列都留空的行会被忽略。",
+					rewriteTable(cfg.Features.SanitizeExtraRewrites)),
+				rowReadonly("内置项", "内置项随版本更新，不在此编辑；上面的额外项叠加在它们之后。",
+					upstream.BuiltinSanitizeFeatures(), upstream.BuiltinSanitizeRewrites()),
 				rowSelect("upstream.gzip", "请求压缩（gzip）", "压缩发往上游的请求体，仅超过阈值时压缩；跟随内置默认即为开启。",
 					triStateValue(cfg.Upstream.Gzip), triStateOptions()...),
 			},
@@ -290,9 +338,9 @@ func settingsGroups(cfg config.Config) []settingGroup {
 			Rows: []settingRow{
 				rowToggle("tasks.enabled", "启用定时任务", "关闭后签到、活跃上报、令牌保活都不再执行。", cfg.Tasks.Enabled),
 				rowText("tasks.dir", "任务脚本目录", "任务脚本所在目录。", cfg.Tasks.Dir, "ctl-w"),
-				rowChips("tasks.hours.checkin", "每日签到时间", "每天执行签到的整点（0–23），可多个。", settingsHours(cfg.Tasks.Hours["checkin"]), true),
-				rowChips("tasks.hours.activity", "活跃上报时间", "每天执行活跃上报的整点（0–23）。", settingsHours(cfg.Tasks.Hours["activity"]), true),
-				rowChips("tasks.hours.keepalive", "令牌保活时间", "每天执行令牌保活的整点（0–23）。", settingsHours(cfg.Tasks.Hours["keepalive"]), true),
+				rowChips("tasks.hours.checkin", "每日签到时间", "每天执行签到的整点（0–23），可多个。", "", settingsHours(cfg.Tasks.Hours["checkin"]), true),
+				rowChips("tasks.hours.activity", "活跃上报时间", "每天执行活跃上报的整点（0–23）。", "", settingsHours(cfg.Tasks.Hours["activity"]), true),
+				rowChips("tasks.hours.keepalive", "令牌保活时间", "每天执行令牌保活的整点（0–23）。", "", settingsHours(cfg.Tasks.Hours["keepalive"]), true),
 			},
 		},
 	}
@@ -337,6 +385,16 @@ func settingsHours(hours []int) []string {
 	out := make([]string, 0, len(hours))
 	for _, hour := range hours {
 		out = append(out, strconv.Itoa(hour))
+	}
+	return out
+}
+
+// rewriteTable flattens the configured pairs into the [from, to] shape the
+// rows and the read-only list both render.
+func rewriteTable(rewrites []config.SanitizeRewrite) [][2]string {
+	out := make([][2]string, 0, len(rewrites))
+	for _, rw := range rewrites {
+		out = append(out, [2]string{rw.From, rw.To})
 	}
 	return out
 }
@@ -508,6 +566,17 @@ func settingsConfigFromForm(r *http.Request, cur config.Config) (config.Config, 
 		}
 		cfg.Upstream.Gzip = p
 	}
+	// The two sanitiser lists are repeated fields with the same
+	// absent-means-empty problem as the chips above: only a whole-form submit
+	// can clear them, so they follow settings.full.
+	if full {
+		cfg.Features.SanitizeExtraFeatures = formList(form["features.sanitize_extra_features"])
+		pairs, err := formRewritePairs(form, "features.sanitize_extra_rewrites")
+		if err != nil {
+			return cfg, err
+		}
+		cfg.Features.SanitizeExtraRewrites = pairs
+	}
 
 	poolInts := []struct {
 		field string
@@ -619,6 +688,39 @@ func formList(values []string) []string {
 		return nil
 	}
 	return out
+}
+
+// formRewritePairs rebuilds the from→to table. The browser submits the two
+// columns as two repeated fields in row order, so the lists are zipped here.
+// A row with both sides blank is a row the operator added and did not use; it
+// disappears on save. A row with one side blank is a mistake and is reported
+// instead of dropped, because dropping it would look like the rewrite landed.
+func formRewritePairs(form url.Values, prefix string) ([]config.SanitizeRewrite, error) {
+	froms := form[prefix+".from"]
+	tos := form[prefix+".to"]
+	if len(froms) != len(tos) {
+		return nil, fmt.Errorf("%s：表单里有 %d 个原串和 %d 个替换串，两列数量对不上，请刷新页面重新填写", prefix, len(froms), len(tos))
+	}
+	if len(froms) == 0 {
+		return nil, nil
+	}
+	out := make([]config.SanitizeRewrite, 0, len(froms))
+	for i := range froms {
+		from, to := strings.TrimSpace(froms[i]), strings.TrimSpace(tos[i])
+		switch {
+		case from == "" && to == "":
+			continue
+		case from == "":
+			return nil, fmt.Errorf("%s 第 %d 行：原串不能为空（替换串是 %q）", prefix, i+1, to)
+		case from == to:
+			return nil, fmt.Errorf("%s 第 %d 行：原串和替换串相同（%q），改写不会生效", prefix, i+1, from)
+		}
+		out = append(out, config.SanitizeRewrite{From: from, To: to})
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }
 
 // formHours rebuilds the three hour lists. Kinds the page does not render are

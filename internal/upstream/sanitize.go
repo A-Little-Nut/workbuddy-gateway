@@ -37,6 +37,61 @@ var sanitizeExtraFeatures []string
 // sanitizeExtraRewrites 运行期从 config 追加的逐字替换（features.sanitize_extra_rewrites）。
 var sanitizeExtraRewrites [][2]string
 
+// ConfigureSanitize installs the operator-supplied lists loaded from
+// config.json (features.sanitize_extra_features / _rewrites). main calls it
+// once during startup, before the gateway serves its first request.
+//
+// Why this entry point exists: the upstream blocklist grows word by word
+// (GUI sentence on 2026-10-24, workspace base on 10-27, …). With these two
+// config keys an operator adds the new word and restarts the container instead
+// of waiting for a release that recompiles the gateway.
+//
+// The call replaces both lists wholesale instead of appending, so calling it
+// twice is idempotent. Entries that would do nothing — blank after trimming, or
+// a pair whose two sides are equal — are dropped here; config.Validate rejects
+// them first with the offending index, so this only guards a caller that built
+// the lists in code.
+func ConfigureSanitize(extraFeatures []string, extraRewrites [][2]string) {
+	cleanFeatures := make([]string, 0, len(extraFeatures))
+	for _, f := range extraFeatures {
+		if f = strings.TrimSpace(f); f != "" {
+			cleanFeatures = append(cleanFeatures, f)
+		}
+	}
+	cleanRewrites := make([][2]string, 0, len(extraRewrites))
+	for _, rw := range extraRewrites {
+		from, to := strings.TrimSpace(rw[0]), strings.TrimSpace(rw[1])
+		if from == "" || from == to {
+			continue
+		}
+		cleanRewrites = append(cleanRewrites, [2]string{from, to})
+	}
+	sanitizeMu.Lock()
+	sanitizeExtraFeatures = cleanFeatures
+	sanitizeExtraRewrites = cleanRewrites
+	sanitizeMu.Unlock()
+}
+
+// SanitizeExtraCounts reports how many operator-supplied entries are active,
+// for the startup log and for tests.
+func SanitizeExtraCounts() (features, rewrites int) {
+	sanitizeMu.RLock()
+	defer sanitizeMu.RUnlock()
+	return len(sanitizeExtraFeatures), len(sanitizeExtraRewrites)
+}
+
+// BuiltinSanitizeFeatures returns a copy of the compiled-in feature list. The
+// settings page shows it read-only: the list follows the release, not the
+// operator, and a copy keeps that page from touching the live slice.
+func BuiltinSanitizeFeatures() []string {
+	return append([]string(nil), sanitizeFeatures...)
+}
+
+// BuiltinSanitizeRewrites is BuiltinSanitizeFeatures for the rewrite table.
+func BuiltinSanitizeRewrites() [][2]string {
+	return append([][2]string(nil), sanitizeRewrites...)
+}
+
 // sanitizeHdrRe 剥离层：header 键名即触发（与值无关），整段删除。
 var sanitizeHdrRe = regexp.MustCompile(`(?i)x-anthropic-billing-header:[^;\n]*;?\s*`)
 
