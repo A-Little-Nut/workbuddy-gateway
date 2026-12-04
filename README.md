@@ -132,17 +132,22 @@ curl http://127.0.0.1:7863/v1/chat/completions \
 
 容器部署：
 
+配置必须放在**可写目录**里：设置页保存时会在 `config.json` 同目录创建临时文件再原子替换；只读的单文件挂载会报 `read-only file system`，无法保存。
+
 ```bash
+mkdir -p config
+# 已有 config.json 时先移进去：mv config.json config/config.json
 podman build -t workbuddy-gateway .
 podman run -d --name workbuddy-gateway \
   -p 7863:7863 \
-  -v $PWD/config.json:/app/config.json:ro \
+  -v $PWD/config:/app/config:rw \
   -v $PWD/auths:/app/auths \
   -v $PWD/data:/app/data \
-  workbuddy-gateway
+  --entrypoint wb2api \
+  workbuddy-gateway -config /app/config/config.json
 ```
 
-用 Quadlet 常驻时把上面的参数写成 `.container` 单元即可。
+用 Quadlet 常驻时把上面的参数写成 `.container` 单元即可：`Volume=` 指向 config 目录，并用 `Entrypoint=wb2api`、`Exec=-config /app/config/config.json` 覆盖镜像默认路径。
 
 ## 常见问题
 

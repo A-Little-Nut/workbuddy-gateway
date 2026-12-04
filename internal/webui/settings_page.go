@@ -56,6 +56,9 @@ type settingRow struct {
 	// Pairs carries a from→to table: the editable rows of an extra-rewrite
 	// row or the read-only built-in table.
 	Pairs [][2]string
+	// Diffs is the read-only presentation of Pairs: the common edges and the
+	// changed middle of each rewrite, so a one-word change is visible.
+	Diffs []rewriteDiff
 	// Numeric restricts a chips row to whole numbers (the hour lists).
 	Numeric bool
 	// Step is the step attribute of a number control.
@@ -72,6 +75,35 @@ type settingRow struct {
 	// PairBoxID names the element the add/remove script appends to.
 	PairField string
 	PairBoxID string
+}
+
+// rewriteDiff splits one from→to rewrite into the common prefix, the changed
+// middle and the common suffix. The built-in table renders the middle with a
+// highlight; otherwise a rewrite that adds one word looks like a no-op.
+type rewriteDiff struct {
+	FromBefore, FromChanged, FromAfter string
+	ToBefore, ToChanged, ToAfter       string
+}
+
+func rewriteDiffOf(from, to string) rewriteDiff {
+	fr, tr := []rune(from), []rune(to)
+	prefix := 0
+	for prefix < len(fr) && prefix < len(tr) && fr[prefix] == tr[prefix] {
+		prefix++
+	}
+	suffix := 0
+	for suffix < len(fr)-prefix && suffix < len(tr)-prefix &&
+		fr[len(fr)-1-suffix] == tr[len(tr)-1-suffix] {
+		suffix++
+	}
+	return rewriteDiff{
+		FromBefore:  string(fr[:prefix]),
+		FromChanged: string(fr[prefix : len(fr)-suffix]),
+		FromAfter:   string(fr[len(fr)-suffix:]),
+		ToBefore:    string(tr[:prefix]),
+		ToChanged:   string(tr[prefix : len(tr)-suffix]),
+		ToAfter:     string(tr[len(tr)-suffix:]),
+	}
 }
 
 // settingGroup is one card of the page. The six groups follow the signed-off
@@ -190,9 +222,13 @@ func rowSection(name, hint string) settingRow {
 // fields: the table follows the release, and showing it is what tells an
 // operator whether a word they are about to add is already covered.
 func rowReadonly(name, hint string, features []string, rewrites [][2]string) settingRow {
+	diffs := make([]rewriteDiff, len(rewrites))
+	for i, rw := range rewrites {
+		diffs[i] = rewriteDiffOf(rw[0], rw[1])
+	}
 	return settingRow{
 		Key: "只读", Name: name, Hint: hint, Kind: "readonly",
-		Values: features, Pairs: rewrites,
+		Values: features, Pairs: rewrites, Diffs: diffs,
 	}
 }
 

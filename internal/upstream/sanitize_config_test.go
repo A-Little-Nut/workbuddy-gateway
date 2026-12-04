@@ -97,3 +97,19 @@ func TestBuiltinSanitizeListsAreCopies(t *testing.T) {
 		}
 	}
 }
+
+// The first built-in rewrite is the one the settings page shows at the top of
+// its table; it must actually change the sentence, not just be a non-empty
+// pair.
+func TestFirstBuiltinRewriteApplies(t *testing.T) {
+	resetSanitize(t)
+	rw := BuiltinSanitizeRewrites()[0]
+	in := "before " + rw[0] + " after"
+	want := "before " + rw[1] + " after"
+	if got := sanitizeText(in); got != want {
+		t.Fatalf("first built-in rewrite did not apply:\n in: %q\nout: %q\nwant: %q", in, got, want)
+	}
+	if rw[0] == rw[1] {
+		t.Fatalf("first built-in rewrite is a no-op: %#v", rw)
+	}
+}

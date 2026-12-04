@@ -201,13 +201,13 @@ templ settingsRow(row settingRow) {
 						</div>
 					</div>
 					<div class="builtin-list">
-						<div class="builtin-title">内置改写 · { row.rewriteCount() }</div>
+						<div class="builtin-title">内置改写 · { row.rewriteCount() } <span class="builtin-note">高亮为实际改动</span></div>
 						<div class="builtin-pairs">
-							for _, rw := range row.Pairs {
+							for _, d := range row.Diffs {
 								<div class="builtin-pair">
-									<code>{ rw[0] }</code>
+									<code>{ d.FromBefore }<mark class="diff-mark">{ d.FromChanged }</mark>{ d.FromAfter }</code>
 									<span class="pair-arrow" aria-hidden="true">→</span>
-									<code>{ rw[1] }</code>
+									<code>{ d.ToBefore }<mark class="diff-mark">{ d.ToChanged }</mark>{ d.ToAfter }</code>
 								</div>
 							}
 						</div>
@@ -274,14 +274,17 @@ templ settingsStyles() {
 	.pair-row{display:flex;align-items:center;gap:.4rem;width:100%}
 	.pair-row input{flex:1 1 0;min-width:0}
 	.pair-arrow{flex:none;color:hsl(var(--muted-foreground));font-size:.8rem}
-	.pair-add{align-self:flex-start}
+	.pair-add{align-self:flex-end}
 	.builtin{display:flex;flex-direction:column;gap:.6rem;width:100%}
 	.builtin-title{font-size:.74rem;color:hsl(var(--muted-foreground));margin-bottom:.3rem}
+	.builtin-note{margin-left:.35rem;font-weight:400;opacity:.8}
 	.builtin-chips{display:flex;flex-wrap:wrap;gap:.3rem}
 	.chip-ro{font-family:var(--mono);font-size:.72rem}
 	.builtin-pairs{display:flex;flex-direction:column;gap:.25rem;max-height:12rem;overflow:auto}
 	.builtin-pair{display:flex;gap:.45rem;align-items:baseline;font-size:.72rem;line-height:1.5}
 	.builtin-pair code{font-family:var(--mono);white-space:pre-wrap;word-break:break-word}
+	.diff-mark{background:hsl(var(--warn-tint));color:hsl(var(--warn));border-radius:3px;padding:0 .12rem;font-weight:600}
+	.diff-mark:empty{display:none}
 	@media (max-width:1023px){
 	  .setting-row{flex-direction:column;align-items:stretch;gap:.5rem}
 	  .setting-control{justify-content:flex-start;flex-wrap:wrap}

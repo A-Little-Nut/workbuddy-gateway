@@ -1332,48 +1332,100 @@ func settingsRow(row settingRow) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 112, "</div><div class=\"builtin-pairs\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 112, " <span class=\"builtin-note\">高亮为实际改动</span></div><div class=\"builtin-pairs\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			for _, rw := range row.Pairs {
+			for _, d := range row.Diffs {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 113, "<div class=\"builtin-pair\"><code>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var75 string
-				templ_7745c5c3_Var75, templ_7745c5c3_Err = templ.JoinStringErrs(rw[0])
+				templ_7745c5c3_Var75, templ_7745c5c3_Err = templ.JoinStringErrs(d.FromBefore)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/settings.templ`, Line: 208, Col: 22}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/settings.templ`, Line: 208, Col: 29}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var75))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 114, "</code> <span class=\"pair-arrow\" aria-hidden=\"true\">→</span> <code>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 114, "<mark class=\"diff-mark\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var76 string
-				templ_7745c5c3_Var76, templ_7745c5c3_Err = templ.JoinStringErrs(rw[1])
+				templ_7745c5c3_Var76, templ_7745c5c3_Err = templ.JoinStringErrs(d.FromChanged)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/settings.templ`, Line: 210, Col: 22}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/settings.templ`, Line: 208, Col: 70}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var76))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 115, "</code></div>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 115, "</mark>")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var77 string
+				templ_7745c5c3_Var77, templ_7745c5c3_Err = templ.JoinStringErrs(d.FromAfter)
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/settings.templ`, Line: 208, Col: 92}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var77))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 116, "</code> <span class=\"pair-arrow\" aria-hidden=\"true\">→</span> <code>")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var78 string
+				templ_7745c5c3_Var78, templ_7745c5c3_Err = templ.JoinStringErrs(d.ToBefore)
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/settings.templ`, Line: 210, Col: 27}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var78))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 117, "<mark class=\"diff-mark\">")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var79 string
+				templ_7745c5c3_Var79, templ_7745c5c3_Err = templ.JoinStringErrs(d.ToChanged)
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/settings.templ`, Line: 210, Col: 66}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var79))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 118, "</mark>")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var80 string
+				templ_7745c5c3_Var80, templ_7745c5c3_Err = templ.JoinStringErrs(d.ToAfter)
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/settings.templ`, Line: 210, Col: 86}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var80))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 119, "</code></div>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 116, "</div></div></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 120, "</div></div></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 117, "</div></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 121, "</div></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1401,7 +1453,7 @@ func SettingsPromptDialog(d settingsView) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 118, "<div id=\"settings-prompt-body\" data-on-load=\"wbShowSettingsPrompt()\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 122, "<div id=\"settings-prompt-body\" data-on-load=\"wbShowSettingsPrompt()\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1409,7 +1461,7 @@ func SettingsPromptDialog(d settingsView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 119, "</div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 123, "</div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1436,20 +1488,20 @@ func settingsPromptBody(d settingsView) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 120, "<p class=\"cell-sub\" style=\"margin:0 0 .45rem\">仅在请求里没有任何 system 消息时插入；客户端自带 system 时原文透传。</p><div class=\"prompt-code\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 124, "<p class=\"cell-sub\" style=\"margin:0 0 .45rem\">仅在请求里没有任何 system 消息时插入；客户端自带 system 时原文透传。</p><div class=\"prompt-code\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		var templ_7745c5c3_Var79 string
-		templ_7745c5c3_Var79, templ_7745c5c3_Err = templ.JoinStringErrs(d.Prompt)
+		var templ_7745c5c3_Var83 string
+		templ_7745c5c3_Var83, templ_7745c5c3_Err = templ.JoinStringErrs(d.Prompt)
 		if templ_7745c5c3_Err != nil {
 			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/settings.templ`, Line: 234, Col: 36}
 		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var79))
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var83))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 121, "</div><dl class=\"prompt-kv\"><div><dt>插入位置</dt><dd>messages 第 0 条</dd></div><div><dt>来源</dt><dd class=\"mono\">internal/upstream/payload.go</dd></div><div><dt>可否修改</dt><dd>否 · 上游指纹要求固定值</dd></div></dl>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 125, "</div><dl class=\"prompt-kv\"><div><dt>插入位置</dt><dd>messages 第 0 条</dd></div><div><dt>来源</dt><dd class=\"mono\">internal/upstream/payload.go</dd></div><div><dt>可否修改</dt><dd>否 · 上游指纹要求固定值</dd></div></dl>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1476,7 +1528,7 @@ func settingsStyles() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 122, "<style>\n\t.setting-row{display:flex;align-items:flex-start;justify-content:space-between;gap:1.5rem;padding:.7rem 0;border-bottom:1px solid hsl(var(--border))}\n\t.setting-row:first-child{padding-top:.2rem}\n\t.setting-row:last-child{border-bottom:0;padding-bottom:.2rem}\n\t.setting-name{font-size:.88rem;font-weight:500;line-height:1.4}\n\t.setting-key{margin-left:.35rem;font-family:var(--mono);font-size:.72rem;font-weight:400;color:hsl(var(--muted-foreground))}\n\t.setting-hint{margin-top:.15rem;font-size:.76rem;line-height:1.5;color:hsl(var(--muted-foreground));max-width:46ch}\n\t.setting-control{flex:none;display:flex;align-items:center;gap:.4rem}\n\t.setting-control.stack-control{flex-direction:column;align-items:flex-end;gap:.4rem}\n\t.setting-control.grow-control{flex:1 1 20rem;min-width:0;max-width:52rem}\n\t.setting-control.grow-control .uk-textarea{width:100%}\n\t.ctl-w{width:9rem}.ctl-w-sm{width:6.5rem}.ctl-w-lg{width:18rem}\n\t.chip-add{display:flex;align-items:center;gap:.35rem}\n\t.chip-add input{width:8rem}\n\t.chip-x{border:0;background:transparent;color:inherit;cursor:pointer;font-size:.9rem;line-height:1;margin-left:.3rem;padding:0}\n\t.chip-x:hover{color:hsl(var(--destructive))}\n\t.setting-switch{display:inline-flex;align-items:center;cursor:pointer}\n\t.settings-alert-slot:empty{display:none}\n\t.settings-alert-slot .uk-alert{margin-bottom:1rem}\n\t.prompt-code{margin:.2rem 0 .9rem;padding:.65rem .75rem;border-radius:var(--radius-sm);border:1px solid hsl(var(--border));background:hsl(var(--muted));font-family:var(--mono);font-size:.78rem;line-height:1.5;word-break:break-word}\n\t.prompt-kv{display:flex;flex-direction:column;gap:.35rem;margin:0}\n\t.prompt-kv>div{display:flex;justify-content:space-between;gap:1rem;font-size:.8rem}\n\t.prompt-kv dt{color:hsl(var(--muted-foreground))}\n\t.prompt-kv dd{margin:0;text-align:right}\n\t.setting-section{margin:1.1rem 0 .2rem;padding-top:.9rem;border-top:1px dashed hsl(var(--border))}\n\t.setting-section-title{font-size:.82rem;font-weight:600}\n\t.setting-section-hint{margin-top:.2rem;font-size:.76rem;line-height:1.5;color:hsl(var(--muted-foreground));max-width:52ch}\n\t.pairs-wrap{display:flex;flex-direction:column;gap:.45rem;width:100%}\n\t.pairs{display:flex;flex-direction:column;gap:.35rem;width:100%}\n\t.pair-row{display:flex;align-items:center;gap:.4rem;width:100%}\n\t.pair-row input{flex:1 1 0;min-width:0}\n\t.pair-arrow{flex:none;color:hsl(var(--muted-foreground));font-size:.8rem}\n\t.pair-add{align-self:flex-start}\n\t.builtin{display:flex;flex-direction:column;gap:.6rem;width:100%}\n\t.builtin-title{font-size:.74rem;color:hsl(var(--muted-foreground));margin-bottom:.3rem}\n\t.builtin-chips{display:flex;flex-wrap:wrap;gap:.3rem}\n\t.chip-ro{font-family:var(--mono);font-size:.72rem}\n\t.builtin-pairs{display:flex;flex-direction:column;gap:.25rem;max-height:12rem;overflow:auto}\n\t.builtin-pair{display:flex;gap:.45rem;align-items:baseline;font-size:.72rem;line-height:1.5}\n\t.builtin-pair code{font-family:var(--mono);white-space:pre-wrap;word-break:break-word}\n\t@media (max-width:1023px){\n\t  .setting-row{flex-direction:column;align-items:stretch;gap:.5rem}\n\t  .setting-control{justify-content:flex-start;flex-wrap:wrap}\n\t  .setting-control.stack-control{align-items:stretch}\n\t  .ctl-w,.ctl-w-sm,.ctl-w-lg,.chip-add input{width:100%}\n\t  .pair-row{flex-wrap:wrap}\n\t}\n\t</style>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 126, "<style>\n\t.setting-row{display:flex;align-items:flex-start;justify-content:space-between;gap:1.5rem;padding:.7rem 0;border-bottom:1px solid hsl(var(--border))}\n\t.setting-row:first-child{padding-top:.2rem}\n\t.setting-row:last-child{border-bottom:0;padding-bottom:.2rem}\n\t.setting-name{font-size:.88rem;font-weight:500;line-height:1.4}\n\t.setting-key{margin-left:.35rem;font-family:var(--mono);font-size:.72rem;font-weight:400;color:hsl(var(--muted-foreground))}\n\t.setting-hint{margin-top:.15rem;font-size:.76rem;line-height:1.5;color:hsl(var(--muted-foreground));max-width:46ch}\n\t.setting-control{flex:none;display:flex;align-items:center;gap:.4rem}\n\t.setting-control.stack-control{flex-direction:column;align-items:flex-end;gap:.4rem}\n\t.setting-control.grow-control{flex:1 1 20rem;min-width:0;max-width:52rem}\n\t.setting-control.grow-control .uk-textarea{width:100%}\n\t.ctl-w{width:9rem}.ctl-w-sm{width:6.5rem}.ctl-w-lg{width:18rem}\n\t.chip-add{display:flex;align-items:center;gap:.35rem}\n\t.chip-add input{width:8rem}\n\t.chip-x{border:0;background:transparent;color:inherit;cursor:pointer;font-size:.9rem;line-height:1;margin-left:.3rem;padding:0}\n\t.chip-x:hover{color:hsl(var(--destructive))}\n\t.setting-switch{display:inline-flex;align-items:center;cursor:pointer}\n\t.settings-alert-slot:empty{display:none}\n\t.settings-alert-slot .uk-alert{margin-bottom:1rem}\n\t.prompt-code{margin:.2rem 0 .9rem;padding:.65rem .75rem;border-radius:var(--radius-sm);border:1px solid hsl(var(--border));background:hsl(var(--muted));font-family:var(--mono);font-size:.78rem;line-height:1.5;word-break:break-word}\n\t.prompt-kv{display:flex;flex-direction:column;gap:.35rem;margin:0}\n\t.prompt-kv>div{display:flex;justify-content:space-between;gap:1rem;font-size:.8rem}\n\t.prompt-kv dt{color:hsl(var(--muted-foreground))}\n\t.prompt-kv dd{margin:0;text-align:right}\n\t.setting-section{margin:1.1rem 0 .2rem;padding-top:.9rem;border-top:1px dashed hsl(var(--border))}\n\t.setting-section-title{font-size:.82rem;font-weight:600}\n\t.setting-section-hint{margin-top:.2rem;font-size:.76rem;line-height:1.5;color:hsl(var(--muted-foreground));max-width:52ch}\n\t.pairs-wrap{display:flex;flex-direction:column;gap:.45rem;width:100%}\n\t.pairs{display:flex;flex-direction:column;gap:.35rem;width:100%}\n\t.pair-row{display:flex;align-items:center;gap:.4rem;width:100%}\n\t.pair-row input{flex:1 1 0;min-width:0}\n\t.pair-arrow{flex:none;color:hsl(var(--muted-foreground));font-size:.8rem}\n\t.pair-add{align-self:flex-end}\n\t.builtin{display:flex;flex-direction:column;gap:.6rem;width:100%}\n\t.builtin-title{font-size:.74rem;color:hsl(var(--muted-foreground));margin-bottom:.3rem}\n\t.builtin-note{margin-left:.35rem;font-weight:400;opacity:.8}\n\t.builtin-chips{display:flex;flex-wrap:wrap;gap:.3rem}\n\t.chip-ro{font-family:var(--mono);font-size:.72rem}\n\t.builtin-pairs{display:flex;flex-direction:column;gap:.25rem;max-height:12rem;overflow:auto}\n\t.builtin-pair{display:flex;gap:.45rem;align-items:baseline;font-size:.72rem;line-height:1.5}\n\t.builtin-pair code{font-family:var(--mono);white-space:pre-wrap;word-break:break-word}\n\t.diff-mark{background:hsl(var(--warn-tint));color:hsl(var(--warn));border-radius:3px;padding:0 .12rem;font-weight:600}\n\t.diff-mark:empty{display:none}\n\t@media (max-width:1023px){\n\t  .setting-row{flex-direction:column;align-items:stretch;gap:.5rem}\n\t  .setting-control{justify-content:flex-start;flex-wrap:wrap}\n\t  .setting-control.stack-control{align-items:stretch}\n\t  .ctl-w,.ctl-w-sm,.ctl-w-lg,.chip-add input{width:100%}\n\t  .pair-row{flex-wrap:wrap}\n\t}\n\t</style>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

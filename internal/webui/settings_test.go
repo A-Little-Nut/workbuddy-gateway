@@ -242,6 +242,8 @@ func TestSettingsPageRendersEveryKey(t *testing.T) {
 		`name="upstream.sanitize"`,
 		"跟随内置默认",
 		"临期账号优先",
+		"高亮为实际改动",
+		`class="diff-mark"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("settings page missing %q", want)
@@ -281,6 +283,19 @@ func TestSettingsPageRendersEveryKey(t *testing.T) {
 	}
 	if n := strings.Count(body, `type="password"`); n != 2 {
 		t.Fatalf("password inputs = %d, want 2 (api_key, ui.password)", n)
+	}
+}
+
+// The read-only table highlights the changed middle of a rewrite, including an
+// insertion where only the right side has a non-empty changed segment.
+func TestRewriteDiffHighlightsChangedMiddle(t *testing.T) {
+	replacement := rewriteDiffOf("one root three", "one base three")
+	if replacement.FromChanged != "root" || replacement.ToChanged != "base" {
+		t.Fatalf("replacement diff = %+v", replacement)
+	}
+	insertion := rewriteDiffOf("abc for xyz", "abc tool for xyz")
+	if insertion.FromChanged != "" || strings.TrimSpace(insertion.ToChanged) != "tool" {
+		t.Fatalf("insertion diff = %+v", insertion)
 	}
 }
 
