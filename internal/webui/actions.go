@@ -53,6 +53,41 @@ func (s *Server) accountByUID(uid string) *auth.Account {
 	return nil
 }
 
+// refreshAllCredits refreshes every account in sequence. Sequential on purpose:
+// a burst of billing calls from one host is exactly the pattern rate limits
+// look for.
+func (s *Server) refreshAllCredits(w http.ResponseWriter, r *http.Request) {
+	if !s.checkCSRF(r) {
+		http.Error(w, "bad csrf token", http.StatusForbidden)
+		return
+	}
+	if s.opts.Upstream != nil {
+		for _, acct := range s.loadAccounts() {
+			if credits, err := s.opts.Upstream.Credits(acct); err != nil {
+				log.Printf("WARN: [ui] credits uid=%s: %v", acct.UID, err)
+			} else {
+				s.opts.Pool.SetCredits(acct.UID, credits)
+			}
+			if r.Context().Err() != nil {
+				break
+			}
+		}
+	}
+	if r.Header.Get("HX-Request") == "true" {
+		sess, _ := s.currentSession(r)
+		s.render(w, "accounts_table", page{
+			CSRF: sess.csrf, Counts: s.opts.Pool.Counts(), Accounts: s.opts.Pool.Snapshot(),
+		})
+		return
+	}
+	http.Redirect(w, r, "/ui", http.StatusSeeOther)
+}
+
+func (s *Server) loadAccounts() []*auth.Account {
+	accounts, _ := auth.LoadDir(s.opts.AuthDir)
+	return accounts
+}
+
 // pendingLogin tracks sign-ins started from the browser.
 type pendingLogin struct {
 	realm   string

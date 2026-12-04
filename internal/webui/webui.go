@@ -110,6 +110,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/enable", s.requireSession(s.enable))
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/cooldown/clear", s.requireSession(s.clearCooldown))
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/credits", s.requireSession(s.refreshCredits))
+	s.mux.HandleFunc("POST /ui/credits", s.requireSession(s.refreshAllCredits))
 	s.mux.HandleFunc("GET /ui/accounts/new", s.requireSession(s.addAccountForm))
 	s.mux.HandleFunc("POST /ui/accounts/new", s.requireSession(s.addAccountStart))
 	s.mux.HandleFunc("GET /ui/accounts/new/{state}", s.requireSession(s.addAccountWait))
