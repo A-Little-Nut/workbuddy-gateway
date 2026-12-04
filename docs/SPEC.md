@@ -88,7 +88,7 @@ Status: M0–M4 landed. Remaining known gaps are listed under "Known gaps".
 
 ## Tuning surface
 
-Five behaviours are configurable and enforced in-process. Each defaults to
+Six behaviours are configurable and enforced in-process. Each defaults to
 "changes nothing", so an existing config keeps its current behaviour:
 
 - `rate_limit` — a token bucket per caller (the API key) on `/v1`, answering
@@ -105,6 +105,10 @@ Five behaviours are configurable and enforced in-process. Each defaults to
   so "expiring" is measured, not read: the pool keeps balance samples and
   projects days-to-zero from the observed burn rate. `Status.BurnPerDay`,
   `DaysLeft` and `Expiring` carry the result to `/status` and the UI.
+- `pool.prefer_expiring` — when on, accounts whose projected exhaustion falls
+  inside `pool.expiry_warn_days` are picked before the rest of their priority
+  band. Manual priority remains the outer order, and the preference is off when
+  the warning horizon is zero.
 
 ## Known gaps
 

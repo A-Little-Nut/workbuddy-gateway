@@ -46,6 +46,10 @@ type Options struct {
 	CreditFloor int64
 	// ExpiryWarnDays is the horizon for the projected-exhaustion warning.
 	ExpiryWarnDays int
+	// PreferExpiring moves accounts whose projected exhaustion is inside
+	// ExpiryWarnDays ahead of the rest of their priority band. It is opt-in and
+	// changes nothing when the horizon is zero or no account is inside it.
+	PreferExpiring bool
 	Now            func() time.Time
 }
 
@@ -208,8 +212,9 @@ func (p *Pool) healthyForModel(e *entry, now time.Time, model string) bool {
 }
 
 // weight is the three-factor score: credits share, idle compensation, and the
-// account's manual multiplier. Priority, cooldowns and saturation are filters
-// applied before this, so weight only orders accounts inside one priority band.
+// account's manual multiplier. Priority, the expiry preference, cooldowns and
+// saturation are filters applied before this, so weight only orders accounts
+// inside one priority band.
 func (p *Pool) weight(e *entry, maxCredits int64, now time.Time) float64 {
 	w := 1.0
 	if maxCredits > 0 && e.credits > 0 {
@@ -278,6 +283,13 @@ func (p *Pool) AcquireForSession(model, conversationID string) (*auth.Account, f
 // fallback is a property of this pick only: it never interrupts a request that
 // is already running on another account.
 //
+// When PreferExpiring is on, accounts inside the expiry warning horizon form a
+// temporary band inside the priority band and are picked before the rest of it.
+// Manual priority remains the outer order; the expiry band is formed before the
+// credit floor and MinPickGap preferences for the same reason priority is,
+// because neither preference may hand the pick back to an account whose balance
+// is not at risk.
+//
 // Inside the band the pre-existing preferences keep their meaning. Accounts
 // below the credit floor and accounts picked within MinPickGap are skipped
 // while another account in the same band can serve; if every account in the
@@ -308,6 +320,18 @@ func (p *Pool) candidatesLocked(model string, now time.Time) []*entry {
 		}
 	}
 
+	if p.opts.PreferExpiring {
+		urgent := make([]*entry, 0, len(band))
+		for _, e := range band {
+			if p.expiringLocked(e) {
+				urgent = append(urgent, e)
+			}
+		}
+		if len(urgent) > 0 {
+			band = urgent
+		}
+	}
+
 	floor := p.opts.CreditFloor
 	gap := p.opts.MinPickGap
 	cands := make([]*entry, 0, len(band))
@@ -327,6 +351,21 @@ func (p *Pool) candidatesLocked(model string, now time.Time) []*entry {
 		cands = band
 	}
 	return cands
+}
+
+// withinExpiry reports whether a projected days-to-zero falls inside the
+// warning horizon. A zero horizon means the warning, and therefore the
+// preference, is off.
+func (p *Pool) withinExpiry(days float64) bool {
+	return p.opts.ExpiryWarnDays > 0 && days > 0 && days <= float64(p.opts.ExpiryWarnDays)
+}
+
+// expiringLocked reports whether one account is inside the warning horizon.
+// The projection needs two samples; without them it returns false instead of
+// guessing from a single balance.
+func (p *Pool) expiringLocked(e *entry) bool {
+	_, days := trendOf(e.samples)
+	return p.withinExpiry(days)
 }
 
 // pinnedLocked returns the bound account when the binding is still valid and

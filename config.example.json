@@ -43,7 +43,8 @@
     "session_affinity": true,
     "affinity_ttl": "30m",
     "credit_floor": 0,
-    "expiry_warn_days": 7
+    "expiry_warn_days": 7,
+    "prefer_expiring": false
   },
   "ui": {
     "enabled": true,

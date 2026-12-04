@@ -321,6 +321,7 @@ func settingsGroups(cfg config.Config) []settingGroup {
 				rowDuration("pool.affinity_ttl", "粘性时长", "会话绑定在无请求后的保留时间。", cfg.Pool.AffinityTTL),
 				rowCredit("pool.credit_floor", "保底积分", "余额低于该值的账号退出轮换，留给签到恢复。", cfg.Pool.CreditFloor),
 				rowNumber("pool.expiry_warn_days", "预警天数", "按观测消耗速度推算的「预计耗尽天数」小于该值时标出；0 关闭。", cfg.Pool.ExpiryWarnDays),
+				rowToggle("pool.prefer_expiring", "临期账号优先", "同一优先级内先选预计耗尽天数不超过「预警天数」的账号；需「预警天数」大于 0。", cfg.Pool.PreferExpiring),
 			},
 		},
 		{
@@ -634,6 +635,7 @@ func settingsConfigFromForm(r *http.Request, cur config.Config) (config.Config, 
 	}
 	if full {
 		cfg.Pool.SessionAffinity = formBool(form, "pool.session_affinity")
+		cfg.Pool.PreferExpiring = formBool(form, "pool.prefer_expiring")
 	}
 
 	if full {

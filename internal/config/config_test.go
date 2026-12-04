@@ -59,9 +59,9 @@ func TestPasswordRoundTrip(t *testing.T) {
 	}
 }
 
-// The five capabilities added for the settings page must be off by default in
-// a way that changes nothing for an existing config: no throttling, no prompt
-// rewrite, no floor.
+// The capabilities added for the settings page must be off by default in a way
+// that changes nothing for an existing config: no throttling, no prompt
+// rewrite, no floor, no expiry preference.
 func TestNewCapabilityDefaults(t *testing.T) {
 	cfg := Default()
 	if cfg.RateLimit.Enabled {
@@ -85,6 +85,9 @@ func TestNewCapabilityDefaults(t *testing.T) {
 	if cfg.Pool.ExpiryWarnDays != 7 {
 		t.Fatalf("expiry warn days = %d, want 7", cfg.Pool.ExpiryWarnDays)
 	}
+	if cfg.Pool.PreferExpiring {
+		t.Fatal("expiry preference should default off")
+	}
 }
 
 func TestLoadReadsCapabilityKeys(t *testing.T) {
@@ -94,7 +97,7 @@ func TestLoadReadsCapabilityKeys(t *testing.T) {
 		"api_key": "k",
 		"rate_limit": {"enabled": true, "per_minute": 60},
 		"prompt": {"mode": "append", "text": "stay concise"},
-		"pool": {"session_affinity": false, "affinity_ttl": "5m", "credit_floor": 500, "expiry_warn_days": 3}
+		"pool": {"session_affinity": false, "affinity_ttl": "5m", "credit_floor": 500, "expiry_warn_days": 3, "prefer_expiring": true}
 	}`
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
@@ -112,7 +115,7 @@ func TestLoadReadsCapabilityKeys(t *testing.T) {
 	if cfg.Pool.SessionAffinity || cfg.AffinityTTL().String() != "5m0s" {
 		t.Fatalf("affinity = %v %v", cfg.Pool.SessionAffinity, cfg.AffinityTTL())
 	}
-	if cfg.Pool.CreditFloor != 500 || cfg.Pool.ExpiryWarnDays != 3 {
+	if cfg.Pool.CreditFloor != 500 || cfg.Pool.ExpiryWarnDays != 3 || !cfg.Pool.PreferExpiring {
 		t.Fatalf("pool = %+v", cfg.Pool)
 	}
 }
@@ -126,6 +129,10 @@ func TestValidateCapabilityFields(t *testing.T) {
 		"negative rate":           func(c *Config) { c.RateLimit.PerMinute = -1 },
 		"negative credit floor":   func(c *Config) { c.Pool.CreditFloor = -5 },
 		"negative expiry horizon": func(c *Config) { c.Pool.ExpiryWarnDays = -1 },
+		"prefer expiring without horizon": func(c *Config) {
+			c.Pool.PreferExpiring = true
+			c.Pool.ExpiryWarnDays = 0
+		},
 		"unparsable affinity ttl": func(c *Config) { c.Pool.AffinityTTL = "half an hour" },
 	}
 	for name, mutate := range cases {
@@ -318,6 +325,7 @@ func saveFixture() Config {
 		AffinityTTL:       "10m",
 		CreditFloor:       500,
 		ExpiryWarnDays:    3,
+		PreferExpiring:    true,
 	}
 	cfg.UI = UI{Enabled: true, PasswordHash: "pbkdf2-sha256$1$AA$BB", SessionTTL: "6h"}
 	cfg.Tasks = Tasks{

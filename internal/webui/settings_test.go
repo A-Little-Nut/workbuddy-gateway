@@ -41,7 +41,7 @@ var settingsFields = []string{
 	"pool.soft_cooldown_max", "pool.hard_cooldown", "pool.breaker_threshold",
 	"pool.breaker_cooldown", "pool.idle_weight_per_hour", "pool.idle_weight_max",
 	"pool.session_affinity", "pool.affinity_ttl", "pool.credit_floor",
-	"pool.expiry_warn_days",
+	"pool.expiry_warn_days", "pool.prefer_expiring",
 	"ui.enabled", "ui.password", "ui.session_ttl",
 	"tasks.enabled", "tasks.dir",
 	"tasks.hours.checkin", "tasks.hours.activity", "tasks.hours.keepalive",
@@ -146,6 +146,9 @@ func settingsFormOf(t *testing.T, cfg config.Config, csrf string) url.Values {
 	set("pool.affinity_ttl", cfg.Pool.AffinityTTL)
 	set("pool.credit_floor", strconv.FormatInt(cfg.Pool.CreditFloor, 10))
 	set("pool.expiry_warn_days", strconv.Itoa(cfg.Pool.ExpiryWarnDays))
+	if cfg.Pool.PreferExpiring {
+		set("pool.prefer_expiring", "true")
+	}
 
 	if cfg.UI.Enabled {
 		set("ui.enabled", "true")
@@ -238,13 +241,14 @@ func TestSettingsPageRendersEveryKey(t *testing.T) {
 		// A *bool needs three states, a switch cannot express "unset".
 		`name="upstream.sanitize"`,
 		"跟随内置默认",
+		"临期账号优先",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("settings page missing %q", want)
 		}
 	}
-	if rows := strings.Count(body, `class="setting-row"`); rows != 48 {
-		t.Fatalf("rendered %d setting rows, want 48 (46 keys + the prompt and built-in read-only rows)", rows)
+	if rows := strings.Count(body, `class="setting-row"`); rows != 49 {
+		t.Fatalf("rendered %d setting rows, want 49 (47 keys + the prompt and built-in read-only rows)", rows)
 	}
 
 	// Every Config leaf must have a control, and the names the page emits must
@@ -293,6 +297,7 @@ func TestSettingsSaveWritesFileAndReloads(t *testing.T) {
 	form.Set("prompt.mode", config.PromptAppend)
 	form.Set("prompt.text", "answer in Chinese")
 	form.Set("pool.max_in_flight", "7")
+	form.Set("pool.prefer_expiring", "true")
 	form.Del("pool.session_affinity") // an unchecked box is absent from FormData
 	form["models"] = []string{"m1", "m2"}
 	form["tasks.hours.checkin"] = []string{"8", "20"}
@@ -334,6 +339,7 @@ func TestSettingsSaveWritesFileAndReloads(t *testing.T) {
 	want.Prompt = config.Prompt{Mode: config.PromptAppend, Text: "answer in Chinese"}
 	want.Pool.MaxInFlight = 7
 	want.Pool.SessionAffinity = false
+	want.Pool.PreferExpiring = true
 	want.Models = []string{"m1", "m2"}
 	want.Tasks.Hours["checkin"] = []int{8, 20}
 	want.UI.PasswordHash = got.UI.PasswordHash

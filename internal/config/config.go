@@ -183,6 +183,11 @@ type Pool struct {
 	// projected to run out. The upstream publishes no expiry date, so the
 	// projection is derived from the observed burn rate.
 	ExpiryWarnDays int `json:"expiry_warn_days"`
+	// PreferExpiring picks accounts whose projected exhaustion is inside
+	// ExpiryWarnDays before the rest of their priority band. It is a
+	// preference: manual priority stays the outer order, and the band is
+	// unchanged when no account is inside the horizon.
+	PreferExpiring bool `json:"prefer_expiring"`
 }
 
 // UI holds the admin interface settings.
@@ -398,6 +403,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Pool.ExpiryWarnDays < 0 {
 		return errors.New("pool.expiry_warn_days must not be negative")
+	}
+	if c.Pool.PreferExpiring && c.Pool.ExpiryWarnDays <= 0 {
+		return errors.New("pool.prefer_expiring requires pool.expiry_warn_days > 0")
 	}
 	if c.RateLimit.PerMinute < 0 {
 		return errors.New("rate_limit.per_minute must not be negative")

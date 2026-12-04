@@ -339,3 +339,119 @@ func TestSetPriorityRejectsOutOfRange(t *testing.T) {
 		t.Fatalf("Priority(missing) = %d, want 0", got)
 	}
 }
+
+// seedExpiringPair records one day of balance history: urgent is draining fast
+// enough to run out inside a week, stable is not. Two samples is the minimum
+// the projection needs.
+func seedExpiringPair(t *testing.T, p *Pool, clk *fakeClock) {
+	t.Helper()
+	p.SetCredits("urgent", 1000)
+	p.SetCredits("stable", 1_000_000)
+	clk.Advance(24 * time.Hour)
+	p.SetCredits("urgent", 200)     // 800/day → 0.25 days left
+	p.SetCredits("stable", 999_000) // 1000/day → 999 days left
+}
+
+func TestPreferExpiringPicksSoonToRunOutAccount(t *testing.T) {
+	p, clk := newTunedPool(t, Options{PreferExpiring: true, ExpiryWarnDays: 7},
+		&auth.Account{UID: "urgent"}, &auth.Account{UID: "stable"})
+	seedExpiringPair(t, p, clk)
+
+	expiring := map[string]bool{}
+	for _, st := range p.Snapshot() {
+		expiring[st.UID] = st.Expiring
+	}
+	if !expiring["urgent"] || expiring["stable"] {
+		t.Fatalf("expiry flags = %v, want only urgent", expiring)
+	}
+
+	for i := 0; i < 10; i++ {
+		acct, release, err := p.Acquire()
+		if err != nil {
+			t.Fatalf("acquire %d: %v", i, err)
+		}
+		if acct.UID != "urgent" {
+			t.Fatalf("pick %d = %s, want urgent", i, acct.UID)
+		}
+		release()
+	}
+}
+
+// With the switch off, the existing weighted draw is untouched: the richer
+// account still wins most picks even though it is far from running out.
+func TestPreferExpiringOffKeepsExistingWeighting(t *testing.T) {
+	p, clk := newTunedPool(t, Options{ExpiryWarnDays: 7},
+		&auth.Account{UID: "urgent"}, &auth.Account{UID: "stable"})
+	seedExpiringPair(t, p, clk)
+
+	counts := map[string]int{}
+	for i := 0; i < 400; i++ {
+		acct, release, err := p.Acquire()
+		if err != nil {
+			t.Fatalf("acquire %d: %v", i, err)
+		}
+		counts[acct.UID]++
+		release()
+	}
+	if counts["stable"] <= counts["urgent"] {
+		t.Fatalf("expiry preference leaked into the default weighting: %v", counts)
+	}
+}
+
+// A manual priority remains the outer order: the operator can still pin an
+// account that is not close to running out.
+func TestPreferExpiringStaysInsidePriorityBand(t *testing.T) {
+	p, clk := newTunedPool(t, Options{PreferExpiring: true, ExpiryWarnDays: 7},
+		&auth.Account{UID: "urgent"}, &auth.Account{UID: "stable"})
+	if err := p.SetPriority("stable", 10); err != nil {
+		t.Fatal(err)
+	}
+	seedExpiringPair(t, p, clk)
+
+	acct, release, err := p.Acquire()
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	release()
+	if acct.UID != "stable" {
+		t.Fatalf("picked %s, want the manually preferred stable account", acct.UID)
+	}
+}
+
+// The expiry band is built from healthy accounts, so an unavailable urgent
+// account falls through to the rest of its priority band like any other pick.
+func TestPreferExpiringFallsBackWhenUrgentUnavailable(t *testing.T) {
+	p, clk := newTunedPool(t, Options{PreferExpiring: true, ExpiryWarnDays: 7},
+		&auth.Account{UID: "urgent"}, &auth.Account{UID: "stable"})
+	seedExpiringPair(t, p, clk)
+	p.Fail("urgent", time.Hour, "rate limited")
+
+	acct, release, err := p.Acquire()
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	release()
+	if acct.UID != "stable" {
+		t.Fatalf("picked %s, want stable while urgent is cooling", acct.UID)
+	}
+}
+
+// A zero warning horizon disables the warning and the preference together; no
+// account is treated as expiring.
+func TestPreferExpiringNeedsWarningHorizon(t *testing.T) {
+	p, clk := newTunedPool(t, Options{PreferExpiring: true, ExpiryWarnDays: 0},
+		&auth.Account{UID: "urgent"}, &auth.Account{UID: "stable"})
+	seedExpiringPair(t, p, clk)
+
+	for _, st := range p.Snapshot() {
+		if st.Expiring {
+			t.Fatalf("account %s flagged as expiring with a zero horizon", st.UID)
+		}
+	}
+	p.mu.RLock()
+	cands := p.candidatesLocked("", clk.Now())
+	p.mu.RUnlock()
+	if len(cands) != 2 {
+		t.Fatalf("candidates with a zero horizon = %d, want both accounts", len(cands))
+	}
+}

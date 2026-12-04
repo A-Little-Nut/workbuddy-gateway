@@ -87,6 +87,7 @@ func serve(configPath string) error {
 		AffinityTTL:       cfg.AffinityTTL(),
 		CreditFloor:       cfg.Pool.CreditFloor,
 		ExpiryWarnDays:    cfg.Pool.ExpiryWarnDays,
+		PreferExpiring:    cfg.Pool.PreferExpiring,
 	})
 	// Load once synchronously: the model refresh below needs an account, and a
 	// goroutine-only load would race with it on startup.

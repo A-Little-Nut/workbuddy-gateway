@@ -69,7 +69,7 @@ func (p *Pool) Snapshot() []Status {
 		if burn > 0 && days > 0 {
 			st.BurnPerDay = math.Round(burn*10) / 10
 			st.DaysLeft = math.Round(days*10) / 10
-			if warn := p.opts.ExpiryWarnDays; warn > 0 && days <= float64(warn) {
+			if p.withinExpiry(days) {
 				st.Expiring = true
 			}
 		}
