@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
+	"git.nite07.com/nite/workbuddy-gateway/internal/store"
 	"git.nite07.com/nite/workbuddy-gateway/internal/upstream"
 	"git.nite07.com/nite/workbuddy-gateway/internal/version"
 )
@@ -21,6 +22,8 @@ type Options struct {
 	Pool        *pool.Pool
 	// Upstream serves chat completions. When nil the endpoint reports 503.
 	Upstream *upstream.Client
+	// Usage records per-request usage for the admin UI. Nil disables recording.
+	Usage *store.Store
 	// UI is mounted at /ui when non-nil.
 	UI http.Handler
 	// Limiter bounds the /v1 surface; nil means unlimited.
@@ -95,7 +98,7 @@ func newMux(o Options) *http.ServeMux {
 		writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": out})
 	})))
 
-	chat := &chatHandler{pool: o.Pool, up: o.Upstream}
+	chat := &chatHandler{pool: o.Pool, up: o.Upstream, usage: o.Usage}
 	mux.HandleFunc("POST /v1/chat/completions", limit(auth(func(w http.ResponseWriter, r *http.Request) {
 		if o.Upstream == nil {
 			writeError(w, http.StatusServiceUnavailable, "upstream_unavailable",

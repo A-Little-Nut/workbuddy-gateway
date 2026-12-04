@@ -3,8 +3,11 @@ package webui
 import (
 	"fmt"
 	"log"
+	"math"
 	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
 	"time"
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
@@ -337,7 +340,8 @@ func statusByUID(statuses []pool.Status, uid string) (pool.Status, bool) {
 }
 
 // patchCredits answers the account filter with the ledger fragment only, so
-// switching accounts never reloads the page.
+// switching accounts never reloads the page. The usage card is patched in the
+// same response: its rows are filtered by the same account and window.
 func (s *Server) patchCredits(w http.ResponseWriter, data page) {
 	frag, err := fragment(CreditsLedger(data))
 	if err != nil {
@@ -345,5 +349,259 @@ func (s *Server) patchCredits(w http.ResponseWriter, data page) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	newSSE(w).mergeFragments("#credits-ledger", "outer", frag)
+	usage, err := fragment(CreditsUsage(data))
+	if err != nil {
+		log.Printf("ERR: [ui] render CreditsUsage: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	sse := newSSE(w)
+	sse.mergeFragments("#credits-ledger", "outer", frag)
+	sse.mergeFragments("#credits-usage", "outer", usage)
+}
+
+// usageWindowSpec is one range the usage card can show. Days counts the current
+// day, so 1 is "today" and 7 is "today plus the six before it".
+type usageWindowSpec struct {
+	Key   string
+	Label string
+	Days  int
+}
+
+var usageWindows = []usageWindowSpec{
+	{Key: "today", Label: "今日", Days: 1},
+	{Key: "7d", Label: "近 7 天", Days: 7},
+	{Key: "30d", Label: "近 30 天", Days: 30},
+}
+
+// defaultUsageWindow is longer than a day on purpose: a per-model table for
+// "today" is empty every morning, and an empty table reads as broken.
+const defaultUsageWindow = "7d"
+
+// usageWindowOption is one range button, with the URL that selects it while
+// keeping the current account and model selection.
+type usageWindowOption struct {
+	Key    string
+	Label  string
+	Href   string
+	Active bool
+}
+
+// usageRow is one rendered table row of the usage card. Credit is formatted
+// here so the template never does float arithmetic.
+type usageRow struct {
+	Model            string
+	Account          string
+	Name             string
+	Requests         int64
+	PromptTokens     int64
+	CompletionTokens int64
+	CacheRate        string
+	Credit           string
+	// CreditValue is the raw sum Credit was formatted from; sorting needs the
+	// number, the template needs the string.
+	CreditValue float64
+	// Unseen counts requests whose response carried no credit figure. They are
+	// shown on their own line so a missing observation never reads as free.
+	Unseen int64
+	Href   string
+	// Selected marks the row whose per-account breakdown is open below.
+	Selected bool
+}
+
+// fillUsage renders the per-model usage card from the upstream usage the
+// gateway recorded. It runs in addition to fillCredits: the balance KPIs and
+// the ledger are sampled, this table is declared by the upstream, and the two
+// must never be mixed into one number.
+func (s *Server) fillUsage(data *page, account, window, model string) {
+	spec, ok := usageWindowByKey(window)
+	if !ok {
+		spec, _ = usageWindowByKey(defaultUsageWindow)
+	}
+	data.UsageWindow = spec.Key
+	data.UsageModel = model
+	for _, w := range usageWindows {
+		data.UsageWindows = append(data.UsageWindows, usageWindowOption{
+			Key:    w.Key,
+			Label:  w.Label,
+			Href:   creditsURL(account, w.Key, model),
+			Active: w.Key == spec.Key,
+		})
+	}
+	// The account selector appends its value to this prefix; the window and the
+	// model selection stay in the URL so switching accounts keeps the view.
+	base := url.Values{}
+	base.Set("window", spec.Key)
+	if model != "" {
+		base.Set("model", model)
+	}
+	data.UsageAccountBase = "/ui/credits?" + base.Encode() + "&account="
+
+	if s.opts.Store == nil {
+		data.UsageEmpty = "用量统计未启用"
+		data.UsageDetail = "服务端没有配置数据目录，按模型统计不可用。"
+		return
+	}
+	rows, err := s.opts.Store.UsageRows(store.UsageQuery{
+		Since:   spec.since(s.now()),
+		Account: account,
+	})
+	if err != nil {
+		log.Printf("ERR: [ui] read usage: %v", err)
+		data.UsageEmpty = "读取用量失败"
+		data.UsageDetail = err.Error()
+		return
+	}
+	if len(rows) == 0 {
+		data.UsageEmpty = "这段时间还没有用量观测"
+		data.UsageDetail = "只有上游响应里带 usage 的请求才会被记录；这段时间没有请求、或服务刚启动时，这里是空的。"
+		return
+	}
+
+	names := map[string]string{}
+	for _, st := range s.opts.Pool.Snapshot() {
+		names[st.UID] = st.Nickname
+	}
+	var creditTotal float64
+	for _, r := range rows {
+		data.UsageRequests += r.Requests
+		data.UsageUnseen += r.Requests - r.CreditSeen
+		creditTotal += r.Credit
+		row := usageRowFrom(r, "", creditsURL(account, spec.Key, r.Model))
+		row.Selected = model != "" && r.Model == model
+		data.UsageRows = append(data.UsageRows, row)
+	}
+	sortUsageRows(data.UsageRows)
+	data.UsageCredit = formatCredit(creditTotal)
+
+	// The per-account breakdown is only meaningful without an account filter:
+	// with one selected every row would belong to the same account.
+	if model == "" || account != "" {
+		return
+	}
+	breakdown, err := s.opts.Store.UsageRows(store.UsageQuery{
+		Since:     spec.since(s.now()),
+		Model:     model,
+		ByAccount: true,
+	})
+	if err != nil {
+		log.Printf("ERR: [ui] read usage breakdown: %v", err)
+		return
+	}
+	for _, r := range breakdown {
+		data.UsageAccounts = append(data.UsageAccounts, usageRowFrom(r, ledgerName(names, r.Account), ""))
+	}
+	sortUsageRows(data.UsageAccounts)
+}
+
+// usageWindowByKey resolves the ?window= value; an unknown value keeps the
+// default so a hand-edited URL still renders.
+func usageWindowByKey(key string) (usageWindowSpec, bool) {
+	for _, w := range usageWindows {
+		if w.Key == key {
+			return w, true
+		}
+	}
+	return usageWindowSpec{}, false
+}
+
+// since is the first local midnight the window covers.
+func (w usageWindowSpec) since(now time.Time) time.Time {
+	days := w.Days
+	if days < 1 {
+		days = 1
+	}
+	return startOfDay(now).AddDate(0, 0, -(days - 1))
+}
+
+// creditsURL builds the credits-page state URL. Empty fields are left out, so a
+// cleared filter produces a clean /ui/credits.
+func creditsURL(account, window, model string) string {
+	q := url.Values{}
+	if account != "" {
+		q.Set("account", account)
+	}
+	if window != "" {
+		q.Set("window", window)
+	}
+	if model != "" {
+		q.Set("model", model)
+	}
+	if len(q) == 0 {
+		return "/ui/credits"
+	}
+	return "/ui/credits?" + q.Encode()
+}
+
+// dataGet renders a Datastar GET action for href. The URL is quoted as a JS
+// string, so a model name can never break out of the expression.
+func dataGet(href string) string {
+	return "@get(" + strconv.Quote(href) + ")"
+}
+
+// dataGetAccount renders the account selector's action: the client appends the
+// chosen uid to base, which already carries the window and the model.
+func dataGetAccount(base string) string {
+	return "@get(" + strconv.Quote(base) + " + encodeURIComponent(evt.detail ? evt.detail.value : ''))"
+}
+
+func usageRowFrom(r store.UsageRow, name, href string) usageRow {
+	return usageRow{
+		Model:            r.Model,
+		Account:          r.Account,
+		Name:             name,
+		Requests:         r.Requests,
+		PromptTokens:     r.PromptTokens,
+		CompletionTokens: r.CompletionTokens,
+		CacheRate:        formatCacheRate(r.CacheHitTokens, r.CacheMissTokens),
+		Credit:           formatCredit(r.Credit),
+		CreditValue:      r.Credit,
+		Unseen:           r.Requests - r.CreditSeen,
+		Href:             href,
+	}
+}
+
+// sortUsageRows ranks by the number a reader cares about first: credit spent,
+// then request count, then name. A model with an unknown charge still shows up
+// because it has requests.
+func sortUsageRows(rows []usageRow) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if a.CreditValue != b.CreditValue {
+			return a.CreditValue > b.CreditValue
+		}
+		if a.Requests != b.Requests {
+			return a.Requests > b.Requests
+		}
+		if a.Model != b.Model {
+			return a.Model < b.Model
+		}
+		return a.Account < b.Account
+	})
+}
+
+// formatCredit prints an upstream charge with two decimals — the upstream
+// reports hundredths — and the same thousands grouping as every other number on
+// the page.
+func formatCredit(v float64) string {
+	neg := v < 0
+	if neg {
+		v = -v
+	}
+	cents := int64(math.Round(v * 100))
+	out := formatAmount(cents/100) + "." + fmt.Sprintf("%02d", cents%100)
+	if neg {
+		return "-" + out
+	}
+	return out
+}
+
+// formatCacheRate is the share of prompt tokens served from the upstream cache.
+// No cache counters at all means no observation, not a 0% hit rate.
+func formatCacheRate(hit, miss int64) string {
+	total := hit + miss
+	if total <= 0 {
+		return "—"
+	}
+	return strconv.FormatInt(int64(math.Round(float64(hit)/float64(total)*100)), 10) + "%"
 }

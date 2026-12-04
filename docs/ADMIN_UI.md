@@ -17,7 +17,7 @@
 | `shell.templ` | 整页外壳：侧栏、顶栏、主题切换、toast 容器、内联样式与客户端助手（`wbToggleTheme` / `wbToggleNav` / `wbToast`） |
 | `login.templ` | 登录页 |
 | `overview.templ` `accounts.templ` `models.templ` `tasks.templ` `credits.templ` `settings.templ` | 六个视图的整页与片段 |
-| `*_page.go` | 视图的数据装配（`fillModels` / `fillCredits` / `fillTasks`、设置表单）与渲染助手 |
+| `*_page.go` | 视图的数据装配（`fillModels` / `fillCredits` / `fillUsage` / `fillTasks`、设置表单）与渲染助手 |
 | `add_account.templ` | `AddAccountPage`：`GET /ui/accounts/new` 的降级整页 |
 | `login_wait.templ` | `LoginWaitPage` + `LoginStatus`：设备码登录等待页与轮询状态片段 |
 | `actions.go` | 账号动作（禁用/启用/清冷却/刷积分）与设备码登录流程 |
@@ -33,7 +33,7 @@
 | GET | `/ui/` | 未登录跳 `/ui/login`，已登录跳 `/ui/overview` |
 | GET/POST | `/ui/login` | 登录页与提交（旧路径 `GET /ui/signin` 仍 303 到 `/ui/login`） |
 | POST | `/ui/logout` | 退出（`/ui/signout` 是旧别名） |
-| GET | `/ui/{view}` | 封闭集合：`overview` `accounts` `models` `tasks` `credits` `settings`，其余 404 |
+| GET | `/ui/{view}` | 封闭集合：`overview` `accounts` `models` `tasks` `credits` `settings`，其余 404。`credits` 接受 `?account=` `?window=`（`today`/`7d`/`30d`）`?model=`：带任一参数且是 Datastar 请求时只回两张卡的片段 |
 | GET | `/ui/models/avail` | 模型可用账号弹层片段 |
 | POST | `/ui/tasks/{key}/run` | 立即执行一个任务 |
 | GET/POST | `/ui/tasks/{key}/config` | 任务设置弹层的读取与保存 |
@@ -63,6 +63,7 @@
 | 账号动作 | `pool.Disable/Enable/ClearCooldown/SetPriority/SetCredits` |
 | 积分余额 | `upstream.Credits`（`/billing/meter/get-user-resource`） |
 | 积分流水 | `internal/store` 的余额采样，相邻采样差即收支；签到成功额外记一条已知奖励 |
+| 按模型用量 | 上游响应 `usage`：`upstream.StreamObserved` / `UsageFromResponse` 取一次，`store.RecordUsage` 按「天 × 模型 × 账号」聚合（`usage.json`，保留 30 天，写入 30 秒去抖） |
 | 模型目录与倍率 | 每个账号的模型列表取并集，60 秒缓存 |
 | 任务执行记录 | 调度器每执行完写一条 run（时间、任务、账号、耗时、结果、积分变化） |
 | 设置 | `config.Config` 的内存副本；保存成功后原子写回 `config.json` |

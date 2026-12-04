@@ -414,6 +414,19 @@ type page struct {
 	// selector's visible text only shows its first eight characters.
 	AccountFilterTitle string
 	AccountOptions     []accountOption
+	// Credits page, per-model usage: rows aggregated over the selected window,
+	// the window picker's state, and the per-account breakdown of one model.
+	UsageRows        []usageRow
+	UsageAccounts    []usageRow
+	UsageWindow      string
+	UsageWindows     []usageWindowOption
+	UsageModel       string
+	UsageEmpty       string
+	UsageDetail      string
+	UsageRequests    int64
+	UsageCredit      string
+	UsageUnseen      int64
+	UsageAccountBase string
 
 	// Tasks page: cards, the two record tables and the settings dialog.
 	TaskCards         []taskCard
@@ -499,12 +512,17 @@ func (s *Server) viewPage(w http.ResponseWriter, r *http.Request) {
 	case "models":
 		s.fillModels(r.Context(), &data)
 	case "credits":
-		account := strings.TrimSpace(r.URL.Query().Get("account"))
+		query := r.URL.Query()
+		account := strings.TrimSpace(query.Get("account"))
+		window := strings.TrimSpace(query.Get("window"))
+		model := strings.TrimSpace(query.Get("model"))
 		s.fillCredits(&data, account)
-		// The account filter is the one in-page Datastar action that addresses
-		// a page route: it carries ?account= and keeps its ledger-only patch.
-		// A navigation never carries that parameter.
-		if wantsDatastar(r) && r.URL.Query().Has("account") {
+		s.fillUsage(&data, account, window, model)
+		// The in-page controls (account filter, usage range, model drill-down)
+		// address the page route with their state in the query string and patch
+		// the two cards instead of reloading the shell. A navigation never
+		// carries those parameters.
+		if wantsDatastar(r) && (query.Has("account") || query.Has("window") || query.Has("model")) {
 			s.patchCredits(w, data)
 			return
 		}

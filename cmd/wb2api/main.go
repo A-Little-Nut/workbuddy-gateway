@@ -162,6 +162,13 @@ func serve(configPath string) error {
 		ui = uiServer
 	}
 
+	// Usage accounting feeds the credits page. A deployment without the UI has
+	// no reader for it, so it does not write the file at all.
+	usageStore := dataStore
+	if !cfg.UI.Enabled {
+		usageStore = nil
+	}
+
 	srv := &http.Server{
 		Addr: cfg.Listen,
 		Handler: httpapi.NewRouter(httpapi.Options{
@@ -170,6 +177,7 @@ func serve(configPath string) error {
 			ModelSource: models.get,
 			Pool:        p,
 			Upstream:    up,
+			Usage:       usageStore,
 			UI:          ui,
 			Limiter:     limiter(cfg),
 			CORSOrigins: cfg.CORSOrigins,
@@ -219,6 +227,13 @@ func serve(configPath string) error {
 	_ = srv.Shutdown(shutdownCtx)
 	if err := p.SaveState(cfg.StateFile); err != nil {
 		log.Printf("save state on exit: %v", err)
+	}
+	// Usage writes are debounced while traffic flows; the last interval would
+	// otherwise be lost on a clean shutdown.
+	if dataStore != nil {
+		if err := dataStore.FlushUsage(); err != nil {
+			log.Printf("flush usage: %v", err)
+		}
 	}
 	if uiServer != nil {
 		uiServer.Close()

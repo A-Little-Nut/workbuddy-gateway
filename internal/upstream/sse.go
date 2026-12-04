@@ -485,6 +485,25 @@ func normalizeFrame(obj map[string]any) map[string]any {
 //
 // Stream relays the upstream event stream frame by frame.
 func Stream(w http.ResponseWriter, r io.Reader) error {
+	return streamRelay(w, r, nil)
+}
+
+// StreamObserved 与 Stream 完全相同地转发字节，并在流结束后把上游声明的用量
+// （usage）交给 onUsage 一次；没有任何 usage 对象时不调用。
+//
+// 观测点只读已解析的 usage 对象，不改写转发内容：客户端收到的字节与 Stream 一致。
+// 回调在函数返回前执行（含中途失败的路径），调用方在回调里记账即可。
+func StreamObserved(w http.ResponseWriter, r io.Reader, onUsage func(Usage)) error {
+	return streamRelay(w, r, onUsage)
+}
+
+func streamRelay(w http.ResponseWriter, r io.Reader, onUsage func(Usage)) error {
+	var obs Usage
+	defer func() {
+		if onUsage != nil && obs.Observed {
+			onUsage(obs)
+		}
+	}()
 
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
@@ -594,6 +613,11 @@ func Stream(w http.ResponseWriter, r io.Reader) error {
 			}
 			// 先按 index 收敛 tool_calls name（每 index 仅首片保留，后续分片删 name 键），再规范化透传。
 			stripToolCallNames(obj, toolCallSeen)
+			// 用量观测：末帧（或任何带 usage 的帧）是上游声明的本次扣费与 token。
+			// 只读，不影响转发内容；错误帧在更早处已早退，不参与观测。
+			if u, ok := obj["usage"].(map[string]any); ok {
+				obs.Observe(u)
+			}
 			// id 续传：首帧非空真实 id 缓存；后续帧缺 id / 空 id 一律用缓存值，
 			// 有自己 id 的帧保持原样（不同流分裂的帧允许各自 id）。
 			if firstID == "" {

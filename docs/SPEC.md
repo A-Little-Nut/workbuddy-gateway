@@ -83,8 +83,37 @@ Status: M0–M4 landed. Remaining known gaps are listed under "Known gaps".
 ## Non-goals
 
 - Multi-user accounts, quotas, key distribution, billing — new-api owns those.
+  The gateway does record the usage the upstream declares, but only to render
+  its own admin page: no stats API, no per-caller accounting.
 - Protocol conversion (Anthropic/Gemini). One protocol in, one protocol out.
 - Python compatibility. Scripts are JavaScript from M3 onwards.
+
+## Usage accounting
+
+The upstream reports a `usage` object on every response that carries more than
+the OpenAI fields: `credit` (the charge for that one request) plus
+`prompt_cache_hit_tokens`, `prompt_cache_miss_tokens` and
+`prompt_cache_write_tokens`. `credit` is the only figure that can be attributed
+to a model — the billing endpoint returns balance snapshots, and a delta between
+two snapshots cannot say which model spent it.
+
+- `upstream.Usage` reads one usage object; `upstream.StreamObserved` relays a
+  stream byte-for-byte and reports the usage once the stream ends;
+  `upstream.UsageFromResponse` does the same for an aggregated response. Only
+  the upstream's numbers are used — no token estimation, no local pricing.
+- `httpapi` files one observation per served request: the model comes from the
+  request body (the name the client asked for, not the one the upstream echoes),
+  the account from the pool pick. A failed write is logged as `WARN: [usage]`
+  and never fails the request.
+- `store.RecordUsage` aggregates into day × model × account buckets, keeps 30
+  local days, and debounces `usage.json` writes to at most one per 30 seconds;
+  `FlushUsage` covers shutdown, so an unclean kill can lose at most one interval.
+- A missing `credit` field is an unobserved charge, never zero: such a request is
+  counted and shown separately. A client that disconnects early may never receive
+  the final usage frame, and that request then has no observation at all.
+- The credits page renders model totals for today / 7 days / 30 days and a
+  per-account breakdown for one model. Balance KPIs and the ledger stay sampled
+  and keep their own wording.
 
 ## Tuning surface
 
