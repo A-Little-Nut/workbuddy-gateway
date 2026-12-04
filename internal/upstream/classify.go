@@ -164,19 +164,6 @@ func (e *Error) Error() string {
 // 所以这里用正则而不是 json.Unmarshal —— 解析失败的响应也要能报出码来。
 var codeRe = regexp.MustCompile(`"code"\s*:\s*"?([0-9]{2,8}(?:-[0-9]{1,4})?)"?`)
 
-// CodeOf 取上游响应体里的业务码字面值；取不到返回 ""。
-//
-// 存在的理由（issue #201 缺陷 1）：禁用/冷却理由里此前**写死**了 11140，而真实
-// 响应是 HTTP 400 + code 11-128 —— 排障时按 11140 去搜会得到完全错误的方向
-// （"UA 平台段送错"）。理由里带上响应自己的码，才不会把人带偏。
-func CodeOf(body string) string {
-	m := codeRe.FindStringSubmatch(body)
-	if len(m) < 2 {
-		return ""
-	}
-	return m[1]
-}
-
 // hardRule 余额不足关键词（大小写不敏感 + 中文原文双通道）。
 var hardRule = errorRule{kind: ErrHardCredit, mode: matchFold, patterns: []string{
 	"insufficient credit", "no credit", "credit exhausted", "credits exhausted", "out of credit",
@@ -299,9 +286,6 @@ func isPromptTooLongStatus(status int) bool {
 // 与容器时区无关）。
 var softRateResetLoc = time.FixedZone("UTC+8", 8*60*60)
 
-// SoftRateResetLoc 暴露重置时间的固定时区（供测试构造/断言同一时区口径）。
-func SoftRateResetLoc() *time.Location { return softRateResetLoc }
-
 // modelRateLimitCode 明确指向「模型级 429 限流」的业务 code。
 // 上游用它表达"该模型的使用量超限"（code 6004，msg 带「将在 … 重置」），
 // 而不是账号整体被限流——账号健康，只是这个模型此刻被限（issue #31）。
@@ -323,13 +307,6 @@ var (
 
 // softRateTimeLayout 上游重置时间的格式（无时区后缀；时区固定 UTC+8）。
 const softRateTimeLayout = "2006-01-02 15:04:05"
-
-// IsModelRateLimit 报告 429 body 是否明确指向模型级限流（业务 code 6004）。
-// 用于区分"账号级软限流"（按账号冷却）与"模型级用量限流"（切模型即可用）。
-func IsModelRateLimit(body string) bool {
-	// `"code":6004` / `"code": 6004` / `"code":"6004"` 均可命中（JSON 空格容差）。
-	return reModelRateLimit.MatchString(body)
-}
 
 // modelBlockCode 明确指向「该后端无此模型」的业务 code（reference converter.MODEL_NOT_SERVABLE_CODES）。
 const modelBlockCode = "11102"
@@ -517,29 +494,6 @@ func parseRetryNumber(v, headerName string) (time.Duration, bool) {
 		remain := time.Until(time.Unix(sec, 0))
 		return remain, true
 	}
-}
-
-// ParseRateReset 从任何限流响应 body 里统一解析「将在 … 重置」时间（上游 UTC+8 文案）。
-// 成功返回解析出的**墙钟时刻**（按 UTC+8 解释），失败返回零值 + false。
-//
-// 是否走模型级豁免、时日对齐到 until 还是 modelCooldowns，由冷却决策侧（pool）按
-// IsModelRateLimit 判定，本函数只负责「把上游明说的恢复时刻抽出来」。没有时间文案
-// 的限流也照常由调用方退回有界退避（绝不臆造时间）。
-func ParseRateReset(body string) (time.Time, bool) {
-	m := reSoftRateResetCN.FindStringSubmatch(body)
-	if len(m) < 2 {
-		m = reSoftRateResetEN.FindStringSubmatch(body)
-	}
-	if len(m) < 2 {
-		return time.Time{}, false
-	}
-	ts := strings.TrimSpace(m[1])
-	ts = strings.TrimSuffix(ts, " UTC+8") // 去掉后缀，固定按 softRateResetLoc 解释
-	t, err := time.ParseInLocation(softRateTimeLayout, ts, softRateResetLoc)
-	if err != nil {
-		return time.Time{}, false
-	}
-	return t, true
 }
 
 // Classify 按 HTTP 状态码 + body 判定错误类别。
@@ -739,18 +693,6 @@ type apiEnvelope struct {
 	Data json.RawMessage `json:"data"`
 }
 
-// IsUpstreamRestriction reports the "unusual activity" 11140 rejection.
-func IsUpstreamRestriction(body string) bool {
-	if !strings.Contains(body, "11140") {
-		return false
-	}
-	lower := strings.ToLower(body)
-	return strings.Contains(lower, "unusual activity") ||
-		strings.Contains(body, "异常行为") ||
-		strings.Contains(body, "異常行為") ||
-		strings.Contains(lower, "abnormal")
-}
-
 // IsChannelCheck reports the channel-verification rejection (11-128), which is
 // a property of the path (/v2 strict, /console permissive) rather than of the
 // account.
@@ -762,4 +704,19 @@ func IsChannelCheck(body string) bool {
 	return strings.Contains(body, "渠道校验") ||
 		strings.Contains(lower, "channel verification") ||
 		strings.Contains(lower, "official client")
+}
+
+// codeMarker reports whether the body carries a business code, in the several
+// shapes the upstream emits: quoted or bare, with or without a space.
+func codeMarker(lower, code string) bool {
+	for _, v := range []string{
+		`"code":` + code, `"code": ` + code,
+		`"code":"` + code + `"`, `"code": "` + code + `"`, `"code":" ` + code + `"`,
+		`"code": '` + code + `'`,
+	} {
+		if strings.Contains(lower, v) {
+			return true
+		}
+	}
+	return false
 }

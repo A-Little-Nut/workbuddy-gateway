@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.1 — 2026-12-04
+
+### Removed
+
+- The `proxy` credential field, the per-account route table and the
+  `gateway_hint` subsystem. They were carried over from the previous gateway
+  without a consumer: the field was parsed and ignored, the route table had no
+  configuration surface, and hints were never requested. Half-wired options are
+  worse than missing ones, so they are deleted rather than warned about. The
+  transport keeps only what is used: connection hardening and idle-pool cleanup.
+
+### Fixed
+
+- A truncated upstream stream is recorded as an account failure instead of
+  passing silently.
+
 ## 0.3.0 — 2026-12-04
 
 ### Fixed

@@ -127,6 +127,14 @@ func (h *chatHandler) relay(w http.ResponseWriter, r *http.Request, uid string, 
 				h.pool.Fail(uid, time.Minute, "empty stream")
 				return
 			}
+			if upstream.IsTruncatedStreamError(err) {
+				// The client already has a 200 and a partial body, but the
+				// account should still be counted as a failure: a stream that
+				// dies mid-flight is not a success.
+				log.Printf("WARN: [chat] acct=%s: truncated upstream stream", uid)
+				h.pool.Fail(uid, 0, "truncated stream")
+				return
+			}
 			log.Printf("WARN: [chat] acct=%s: stream relay: %v", uid, err)
 			return
 		}
@@ -137,6 +145,8 @@ func (h *chatHandler) relay(w http.ResponseWriter, r *http.Request, uid string, 
 	if err != nil {
 		if upstream.IsEmptyStreamError(err) {
 			h.pool.Fail(uid, time.Minute, "empty stream")
+		} else if upstream.IsTruncatedStreamError(err) {
+			h.pool.Fail(uid, 0, "truncated stream")
 		}
 		writeError(w, http.StatusBadGateway, "upstream_stream", "upstream stream ended without a usable response")
 		return

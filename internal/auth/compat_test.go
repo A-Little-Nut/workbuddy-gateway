@@ -25,7 +25,7 @@ func TestParseAcceptsEveryShapeInTheWild(t *testing.T) {
 		if a.UID != c.wantUID || a.EnterpriseID != c.wantEnt || a.AccessToken != c.wantTok {
 			t.Fatalf("%s: uid=%q ent=%q tok=%q", c.name, a.UID, a.EnterpriseID, a.AccessToken)
 		}
-		if c.name == "flat-camel" && (a.RefreshToken != "r1" || a.ExpiresAt != 99 || a.ProxyName != "p1" || !a.SkipTasks || !a.IsGlobal()) {
+		if c.name == "flat-camel" && (a.RefreshToken != "r1" || a.ExpiresAt != 99 || !a.SkipTasks || !a.IsGlobal()) {
 			t.Fatalf("flat-camel fields lost: %+v", a)
 		}
 	}
@@ -60,7 +60,7 @@ func TestSavePreservesShapeAndUnknownFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("saved file no longer parses: %v", err)
 	}
-	if again.AccessToken != "new" || again.EnterpriseID != "e1" || again.ProxyName != "line-a" {
+	if again.AccessToken != "new" || again.EnterpriseID != "e1" {
 		t.Fatalf("round trip lost fields: %+v", again)
 	}
 }

@@ -232,7 +232,7 @@ func Aggregate(r io.Reader) (map[string]any, error) {
 	// reasoningBackfill（issue #135）：整轮没有正文、也没有工具调用时，把思考
 	// 原文当正文下发 —— 只看 content 的客户端否则会看到空回复。正常轮次零改动。
 	bodyText := content.String()
-	if ReasoningFallbackEnabled() && bodyText == "" && len(toolOrder) == 0 && reasoning.Len() > 0 {
+	if bodyText == "" && len(toolOrder) == 0 && reasoning.Len() > 0 {
 		bodyText = reasoning.String()
 	}
 	message := map[string]any{
@@ -483,18 +483,9 @@ func normalizeFrame(obj map[string]any) map[string]any {
 // 调用方必须先设置过 status 200；本函数自设 SSE headers。
 // 流式策略：逐帧透传（规范化已剥空 content 噪声），恢复与上游一致的平滑流式。
 //
-// StreamHint 变体（gateway_hint 任务）：上游 error 帧透传时附加
-// error.gateway_hint 字段——message 原文不动，hint 并列补充；hintFn 返回空串
-// 或 nil 时与 Stream 行为逐字节一致。
+// Stream relays the upstream event stream frame by frame.
 func Stream(w http.ResponseWriter, r io.Reader) error {
-	return StreamHint(w, r, nil)
-}
 
-// StreamHint 同 Stream，但上游 error 帧透出前把 hintFn(payload) 的返回值写入
-// error.gateway_hint。hintFn 为 nil 或返回空串 → 原样透传（零改写）。
-// 空流兜底 error 帧（"empty upstream stream"）不带 hint（网关本地故障形态
-// 未覆盖，不编造）。
-func StreamHint(w http.ResponseWriter, r io.Reader, hintFn func(string) string) error {
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")
@@ -546,13 +537,7 @@ func StreamHint(w http.ResponseWriter, r io.Reader, hintFn func(string) string) 
 
 	// writeRaw 原样写出一帧（绕过 normalizeFrame）并 flush。上游 error 帧（error-passthrough）
 	// 与空流错误帧需保留 error 字段，不能被白名单剥掉，故经此写出。
-	// gateway_hint：上游 error 帧透出前按 hintFn 附加 error.gateway_hint 字段
-	// （error 对象上加一个键，message/code/requestId 等原文不动；hintFn 为
-	// nil / 空串 / 非 JSON 帧 → 原样写出，零改写）。
 	writeRaw := func(payload string) error {
-		if hint := frameGatewayHint(hintFn, payload); hint != "" {
-			payload = attachHintToErrorFrame(payload, hint)
-		}
 		if _, werr := io.WriteString(w, "data: "+payload+"\n\n"); werr != nil {
 			return werr
 		}
@@ -584,7 +569,7 @@ func StreamHint(w http.ResponseWriter, r io.Reader, hintFn func(string) string) 
 			}
 			// reasoningBackfill：记录整轮是否出现正文/工具调用，并累积思考原文。
 			// 放在错误帧早退之后 —— 上游错误帧不属于正常内容，不该参与判定。
-			if ReasoningFallbackEnabled() {
+			{
 				if chs, ok := obj["choices"].([]any); ok {
 					for _, ci := range chs {
 						c, _ := ci.(map[string]any)
@@ -630,7 +615,7 @@ func StreamHint(w http.ResponseWriter, r io.Reader, hintFn func(string) string) 
 			}
 			// 帧序修正：出现 finish_reason 后（含本条）先缓冲，等补发正文后再发。
 			// 开关关闭时整段不执行 —— 与改造前逐字节一致。
-			if ReasoningFallbackEnabled() && (tailing || frameHasFinish(obj)) {
+			if tailing || frameHasFinish(obj) {
 				tailing = true
 				tailBuf = append(tailBuf, payload)
 				return valid, nil
@@ -691,7 +676,7 @@ readLoop:
 	// reasoningBackfill：整轮无正文、无工具调用，但思考通道有内容 —— 补发一帧
 	// 正文，让只看 content 的客户端拿到输出，而不是判成「模型没有输出」。
 	// 放在 [DONE] 之前，客户端仍按正常流收尾；开关关闭时这段不执行。
-	if ReasoningFallbackEnabled() && !sawContent && !sawToolCalls && reasoningBuf.Len() > 0 {
+	if !sawContent && !sawToolCalls && reasoningBuf.Len() > 0 {
 		rid := firstID
 		if rid == "" {
 			rid = "chatcmpl-wb2api"
