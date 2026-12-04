@@ -1,0 +1,155 @@
+// Command wb2api runs the gateway.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"git.nite07.com/nite/workbuddy-gateway/internal/config"
+	"git.nite07.com/nite/workbuddy-gateway/internal/httpapi"
+	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
+	"git.nite07.com/nite/workbuddy-gateway/internal/version"
+	"git.nite07.com/nite/workbuddy-gateway/internal/webui"
+)
+
+func main() {
+	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
+	log.SetPrefix("wb2api ")
+
+	if len(os.Args) > 1 && os.Args[1] == "hash-password" {
+		if err := hashPassword(); err != nil {
+			log.Fatalf("hash-password: %v", err)
+		}
+		return
+	}
+
+	fs := flag.NewFlagSet("wb2api", flag.ExitOnError)
+	configPath := fs.String("config", "config.json", "path to config.json")
+	_ = fs.Parse(os.Args[1:])
+
+	if err := serve(*configPath); err != nil {
+		log.Fatalf("fatal: %v", err)
+	}
+}
+
+func hashPassword() error {
+	fmt.Fprint(os.Stderr, "Password: ")
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	hash, err := config.HashPassword(strings.TrimRight(line, "\r\n"))
+	if err != nil {
+		return err
+	}
+	fmt.Println(hash)
+	return nil
+}
+
+func serve(configPath string) error {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	p := pool.New(pool.Options{
+		MinPickGap:        cfg.MinPickGap(),
+		MaxInFlight:       cfg.Pool.MaxInFlight,
+		SoftCooldown:      cfg.SoftCooldown(),
+		SoftCooldownMax:   cfg.SoftCooldownMax(),
+		HardCooldown:      cfg.HardCooldown(),
+		BreakerThreshold:  cfg.Pool.BreakerThreshold,
+		BreakerCooldown:   cfg.BreakerCooldown(),
+		IdleWeightPerHour: cfg.Pool.IdleWeightPerHour,
+		IdleWeightMax:     cfg.Pool.IdleWeightMax,
+	})
+	go p.Watch(ctx, cfg.AuthDir, 5*time.Second, func(err error) {
+		log.Printf("auth dir: %v", err)
+	})
+	if err := p.LoadState(cfg.StateFile); err != nil {
+		log.Printf("state: %v (starting cold)", err)
+	}
+
+	var ui http.Handler
+	if cfg.UI.Enabled {
+		secretPath := filepath.Join(filepath.Dir(cfg.StateFile), "ui.session.key")
+		secret, err := webui.LoadOrCreateSecret(secretPath)
+		if err != nil {
+			return fmt.Errorf("session secret: %w", err)
+		}
+		ui, err = webui.New(webui.Options{
+			Pool:         p,
+			PasswordHash: cfg.UI.PasswordHash,
+			SessionTTL:   cfg.SessionTTL(),
+			Secret:       secret,
+		})
+		if err != nil {
+			return fmt.Errorf("web ui: %w", err)
+		}
+	}
+
+	srv := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           httpapi.NewRouter(httpapi.Options{
+			APIKey: cfg.APIKey,
+			Models: cfg.Models,
+			Pool:   p,
+			UI:     ui,
+		}),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	// Persist pool state periodically so a crash costs at most one interval of
+	// credits and cooldown knowledge.
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := p.SaveState(cfg.StateFile); err != nil {
+					log.Printf("save state: %v", err)
+				}
+			}
+		}
+	}()
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Printf("version %s listening on %s (accounts: %d, ui: %v)",
+			version.Version, cfg.Listen, p.Len(), cfg.UI.Enabled)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		log.Print("shutting down")
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdownCtx)
+	if err := p.SaveState(cfg.StateFile); err != nil {
+		log.Printf("save state on exit: %v", err)
+	}
+	return nil
+}

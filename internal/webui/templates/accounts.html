@@ -1,0 +1,62 @@
+{{define "accounts"}}{{template "head" .}}
+<div class="flex items-center justify-between mb-4">
+  <h1 class="text-2xl font-semibold">Accounts</h1>
+  <form method="post" action="/ui/signout">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button class="btn btn-ghost btn-sm" type="submit">Sign out</button>
+  </form>
+</div>
+<div id="accounts">{{template "accounts_table" .}}</div>
+{{template "foot" .}}{{end}}
+
+{{define "accounts_table"}}
+<div class="stats stats-horizontal bg-base-100 shadow mb-4 w-full">
+  <div class="stat"><div class="stat-title">Accounts</div><div class="stat-value text-2xl">{{.Counts.Total}}</div></div>
+  <div class="stat"><div class="stat-title">Ready</div><div class="stat-value text-2xl text-success">{{.Counts.Ready}}</div></div>
+  <div class="stat"><div class="stat-title">Cooling</div><div class="stat-value text-2xl text-warning">{{.Counts.Cooling}}</div></div>
+  <div class="stat"><div class="stat-title">Disabled</div><div class="stat-value text-2xl text-error">{{.Counts.Disabled}}</div></div>
+</div>
+<div class="overflow-x-auto bg-base-100 rounded-box shadow">
+<table class="table table-sm">
+  <thead>
+    <tr>
+      <th>Account</th><th>Realm</th><th class="text-right">Credits</th>
+      <th>State</th><th>Cooldown</th><th class="text-right">OK / Err</th><th></th>
+    </tr>
+  </thead>
+  <tbody>
+  {{range .Accounts}}
+    <tr>
+      <td>
+        <div class="font-medium">{{if .Nickname}}{{.Nickname}}{{else}}{{.UID}}{{end}}</div>
+        {{if .Nickname}}<div class="text-xs opacity-60">{{.UID}}</div>{{end}}
+      </td>
+      <td><span class="badge badge-ghost badge-sm">{{.Realm}}</span></td>
+      <td class="text-right font-mono">{{credits .Credits}}</td>
+      <td><span class="badge {{statusClass .}} badge-sm">{{statusLabel .}}</span></td>
+      <td class="text-xs opacity-70">{{cool .CoolRemaining}}</td>
+      <td class="text-right text-xs font-mono">{{.Success}} / {{.Errors}}</td>
+      <td class="text-right">
+        <div class="flex gap-1 justify-end">
+        {{if or .Disabled .ManualDisabled}}
+          <button class="btn btn-xs btn-success" hx-post="/ui/accounts/{{.UID}}/enable"
+                  hx-target="#accounts" hx-swap="innerHTML"
+                  hx-vals='{"csrf":"{{$.CSRF}}"}'>Enable</button>
+        {{else}}
+          <button class="btn btn-xs btn-ghost" hx-post="/ui/accounts/{{.UID}}/cooldown/clear"
+                  hx-target="#accounts" hx-swap="innerHTML"
+                  hx-vals='{"csrf":"{{$.CSRF}}"}'>Clear cooldown</button>
+          <button class="btn btn-xs btn-error btn-outline" hx-post="/ui/accounts/{{.UID}}/disable"
+                  hx-target="#accounts" hx-swap="innerHTML"
+                  hx-vals='{"csrf":"{{$.CSRF}}"}'>Disable</button>
+        {{end}}
+        </div>
+      </td>
+    </tr>
+  {{else}}
+    <tr><td colspan="7" class="text-center opacity-60 py-8">No accounts yet. Add a JSON credential to the auth directory.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}

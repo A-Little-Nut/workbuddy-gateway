@@ -1,0 +1,89 @@
+package pool
+
+import (
+	"sort"
+	"time"
+)
+
+// Status is one row of the account table shown in the UI and /status.
+type Status struct {
+	UID            string        `json:"uid"`
+	Nickname       string        `json:"nickname"`
+	Realm          string        `json:"realm"`
+	Credits        int64         `json:"credits"`
+	Cooling        bool          `json:"cooling"`
+	CoolRemaining  time.Duration `json:"cool_remaining"`
+	Reason         string        `json:"reason,omitempty"`
+	Disabled       bool          `json:"disabled"`
+	ManualDisabled bool          `json:"manual_disabled"`
+	InFlight       int           `json:"in_flight"`
+	Success        int64         `json:"success"`
+	Errors         int64         `json:"errors"`
+	ExpiresAt      int64         `json:"expires_at"`
+}
+
+// Counts summarises the pool for /healthz and the UI header.
+type Counts struct {
+	Total     int
+	Ready     int
+	Cooling   int
+	Disabled  int
+	InFlight  int
+}
+
+// Snapshot returns every account ordered by UID.
+func (p *Pool) Snapshot() []Status {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	now := p.now()
+	out := make([]Status, 0, len(p.byUID))
+	for uid, e := range p.byUID {
+		st := Status{
+			UID:            uid,
+			Nickname:       e.account.Nickname,
+			Realm:          e.account.Realm(),
+			Credits:        e.credits,
+			Disabled:       e.disabled,
+			ManualDisabled: e.manualDisabled,
+			InFlight:       e.inFlight,
+			Success:        e.success,
+			Errors:         e.errors,
+			ExpiresAt:      e.account.ExpiresAt,
+		}
+		until := e.coolingUntil
+		if e.breakerUntil.After(until) {
+			until = e.breakerUntil
+		}
+		if now.Before(until) {
+			st.Cooling = true
+			st.CoolRemaining = until.Sub(now).Round(time.Second)
+		}
+		if st.Cooling || st.Disabled || st.ManualDisabled {
+			st.Reason = e.reason
+		}
+		out = append(out, st)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UID < out[j].UID })
+	return out
+}
+
+// Counts aggregates the pool state.
+func (p *Pool) Counts() Counts {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	now := p.now()
+	var c Counts
+	for _, e := range p.byUID {
+		c.Total++
+		c.InFlight += e.inFlight
+		switch {
+		case e.disabled || e.manualDisabled:
+			c.Disabled++
+		case now.Before(e.coolingUntil) || now.Before(e.breakerUntil):
+			c.Cooling++
+		case p.healthy(e, now):
+			c.Ready++
+		}
+	}
+	return c
+}

@@ -1,0 +1,100 @@
+// Package httpapi serves the OpenAI-compatible data plane.
+package httpapi
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
+	"git.nite07.com/nite/workbuddy-gateway/internal/version"
+)
+
+// Options wires the router.
+type Options struct {
+	APIKey string
+	Models []string
+	Pool   *pool.Pool
+	// UI is mounted at /ui when non-nil.
+	UI http.Handler
+}
+
+// NewRouter returns the gateway's HTTP handler.
+func NewRouter(o Options) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		c := o.Pool.Counts()
+		status := http.StatusOK
+		if !o.Pool.Servable() {
+			status = http.StatusServiceUnavailable
+		}
+		writeJSON(w, status, map[string]any{
+			"status":  http.StatusText(status),
+			"version": version.Version,
+			"accounts": map[string]int{
+				"total": c.Total, "ready": c.Ready,
+				"cooling": c.Cooling, "disabled": c.Disabled,
+			},
+		})
+	})
+
+	auth := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if o.APIKey != "" {
+				got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+				if subtle.ConstantTimeCompare([]byte(got), []byte(o.APIKey)) != 1 {
+					writeError(w, http.StatusUnauthorized, "invalid_api_key", "missing or invalid API key")
+					return
+				}
+			}
+			next(w, r)
+		}
+	}
+
+	mux.HandleFunc("GET /v1/models", auth(func(w http.ResponseWriter, r *http.Request) {
+		type model struct {
+			ID      string `json:"id"`
+			Object  string `json:"object"`
+			OwnedBy string `json:"owned_by"`
+		}
+		out := make([]model, 0, len(o.Models))
+		for _, m := range o.Models {
+			out = append(out, model{ID: m, Object: "model", OwnedBy: "workbuddy"})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": out})
+	}))
+
+	// Phase 1 lands the real implementation. Until then this endpoint fails
+	// loudly instead of hanging, so a mis-pointed client is obvious.
+	mux.HandleFunc("POST /v1/chat/completions", auth(func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotImplemented, "not_implemented",
+			"the upstream protocol layer is not wired up yet (phase 1)")
+	}))
+
+	mux.HandleFunc("GET /status", auth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"version":  version.Version,
+			"counts":   o.Pool.Counts(),
+			"accounts": o.Pool.Snapshot(),
+		})
+	}))
+
+	if o.UI != nil {
+		mux.Handle("/ui/", o.UI)
+		mux.Handle("/ui", o.UI)
+	}
+	return mux
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]any{
+		"error": map[string]any{"message": msg, "type": "invalid_request_error", "code": code},
+	})
+}

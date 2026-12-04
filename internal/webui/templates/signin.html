@@ -1,0 +1,13 @@
+{{define "signin"}}{{template "head" .}}
+<div class="mx-auto mt-24 max-w-sm card bg-base-100 shadow-xl">
+  <div class="card-body">
+    <h1 class="card-title text-xl">workbuddy-gateway</h1>
+    <p class="text-sm opacity-70">Administrator sign-in</p>
+    {{if .Error}}<div class="alert alert-error text-sm">{{.Error}}</div>{{end}}
+    <form method="post" action="/ui/signin" class="flex flex-col gap-3 mt-2">
+      <input class="input input-bordered" type="password" name="password" placeholder="Password" autofocus required>
+      <button class="btn btn-primary" type="submit">Sign in</button>
+    </form>
+  </div>
+</div>
+{{template "foot" .}}{{end}}

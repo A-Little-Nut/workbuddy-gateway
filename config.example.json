@@ -1,0 +1,37 @@
+{
+  "listen": "127.0.0.1:7863",
+  "api_key": "change-me",
+  "auth_dir": "./auths",
+  "state_file": "./data/state.json",
+  "models": [
+    "deepseek-v3.1",
+    "glm-5.2"
+  ],
+  "upstream": {
+    "timeout": "120s",
+    "user_agent": "WorkBuddy/1.0"
+  },
+  "pool": {
+    "max_in_flight": 3,
+    "min_pick_gap": "100ms",
+    "soft_cooldown": "600s",
+    "soft_cooldown_max": "2h",
+    "hard_cooldown": "6h",
+    "breaker_threshold": 3,
+    "breaker_cooldown": "30m",
+    "idle_weight_per_hour": 0.5,
+    "idle_weight_max": 5
+  },
+  "ui": {
+    "enabled": true,
+    "password_hash": "",
+    "session_ttl": "12h"
+  },
+  "tasks": {
+    "enabled": false,
+    "hours": {
+      "checkin": [9, 21],
+      "keepalive": [22]
+    }
+  }
+}

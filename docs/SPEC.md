@@ -1,0 +1,85 @@
+# Rewrite specification
+
+This repository is a from-scratch rewrite, not a copy of the previous
+`workbuddy2api` tree. The goal is the same job — CodeBuddy accounts behind an
+OpenAI-compatible endpoint — with the admin UI in the same binary, a smaller
+surface, and a JavaScript task runtime instead of Python scripts.
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Governance | single admin password (`ui.password_hash`, PBKDF2-SHA256), HMAC-signed cookie, 12 h rolling |
+| Frontend | server-rendered `html/template` + htmx + daisyUI CSS, all vendored and embedded; no Node, no build step |
+| Control plane | UI and CLI only. No public `/admin/*` JSON API. Actions call the pool in-process |
+| JS runtime | `github.com/dop251/goja` (pure Go, no cgo). Scripts live in `tasks/*.js` |
+| Go | 1.27.4 |
+| Dependencies | stdlib first; goja is the only non-stdlib runtime dependency in scope |
+
+## Layout
+
+```
+cmd/wb2api            entrypoint, subcommands (serve, hash-password)
+internal/config       schema, defaults, validation, password hashing
+internal/auth         account credentials and auths/ IO
+internal/pool         account pool: selection, cooldown, disable, persistence
+internal/upstream     CodeBuddy HTTP: chat, billing, check-in, error classes
+internal/httpapi      /v1 data plane and /healthz
+internal/webui        /ui pages, forms, sessions, embedded assets
+internal/taskjs       goja runtime and host bindings
+tasks/                JavaScript task scripts
+docs/                 this spec and operations notes
+```
+
+Packages depend downward only: `httpapi`/`webui` → `pool` → `auth`, and
+`pool` → `upstream` for account-scoped calls. No package imports `webui`.
+
+## Compatibility
+
+- `auths/*.json` from the previous gateway must load unchanged (unknown fields
+  ignored, missing fields defaulted). Adding an account is writing one file;
+  the pool watches the directory and picks it up without a restart.
+- `config.json` is a new, smaller schema. Migration notes live in
+  `docs/MIGRATION.md` (phase 4).
+
+## Milestones
+
+### M0 — skeleton (done when this lands)
+
+- Config: load, defaults, validation, `hash-password` subcommand.
+- Auth: read/write `auths/*.json`, realm handling.
+- Pool: entries, weighted selection, cooldown, manual disable, JSON state file,
+  directory watch.
+- HTTP: `/healthz`, `/v1/models` (static list), `/ui` read-only account table.
+- Task runtime: goja host bindings (`http`, `log`, `sleep`), one reference task,
+  test with a fake upstream.
+- `go build ./...`, `go test ./...`, `go vet ./...` clean.
+
+### M1 — upstream protocol
+
+- Chat client: headers, payload rewrite, gzip, HTTP/2, timeouts.
+- SSE relay: frame whitelist, `[DONE]` detection, truncation signal.
+- Error classification driving cooldowns (429/402/404/403/WAF/model-level).
+- `/v1/chat/completions` streaming and non-streaming.
+- Model list sourced from upstream instead of config.
+
+### M2 — web UI actions
+
+- Sign-in/sign-out, CSRF, session cookies.
+- Disable/enable/revive, clear cooldown, refresh credits (single + all).
+- Account sign-in (device code) with htmx polling.
+
+### M3 — tasks
+
+- Port check-in, activity report, token keep-alive to `tasks/*.js`.
+- Scheduler with per-task hours and jitter.
+
+### M4 — operations
+
+- Dockerfile, CI, `docs/MIGRATION.md`, `CHANGELOG.md`.
+
+## Non-goals
+
+- Multi-user accounts, quotas, key distribution, billing — new-api owns those.
+- Protocol conversion (Anthropic/Gemini). One protocol in, one protocol out.
+- Python compatibility. Scripts are JavaScript from M3 onwards.

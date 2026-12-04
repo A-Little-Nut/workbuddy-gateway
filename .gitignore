@@ -1,0 +1,13 @@
+# Runtime state and credentials
+auths/
+data/
+config.json
+
+# Build output
+bin/
+*.test
+coverage.out
+
+# Local scratch
+*.log
+.DS_Store
