@@ -278,12 +278,13 @@ templ settingsStyles() {
 	.builtin{display:flex;flex-direction:column;gap:.6rem;width:100%}
 	.builtin-title{font-size:.74rem;color:hsl(var(--muted-foreground));margin-bottom:.3rem}
 	.builtin-note{margin-left:.35rem;font-weight:400;opacity:.8}
-	.builtin-chips{display:flex;flex-wrap:wrap;gap:.3rem}
-	.chip-ro{font-family:var(--mono);font-size:.72rem}
-	.builtin-pairs{display:flex;flex-direction:column;gap:.25rem;max-height:12rem;overflow:auto}
-	.builtin-pair{display:flex;gap:.45rem;align-items:baseline;font-size:.72rem;line-height:1.5}
-	.builtin-pair code{font-family:var(--mono);white-space:pre-wrap;word-break:break-word}
-	.diff-mark{background:hsl(var(--warn-tint));color:hsl(var(--warn));border-radius:3px;padding:0 .12rem;font-weight:600}
+	.builtin-chips{display:flex;flex-wrap:wrap;gap:.3rem;align-items:flex-start}
+	.chip-ro{font-family:var(--mono);font-size:.72rem;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+	.builtin-pairs{display:flex;flex-direction:column;gap:.5rem}
+	.builtin-pair{display:grid;grid-template-columns:1fr auto 1fr;gap:.45rem;align-items:baseline;font-size:.72rem;line-height:1.5}
+	.builtin-pair code{font-family:var(--mono);white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere}
+	.builtin-pair .pair-arrow{padding-top:.05rem}
+	.diff-mark{background:hsl(var(--warn-tint));color:hsl(var(--warn));border-radius:3px;padding:0 .18rem;font-weight:700;outline:1px dashed hsl(var(--warn) / .55)}
 	.diff-mark:empty{display:none}
 	@media (max-width:1023px){
 	  .setting-row{flex-direction:column;align-items:stretch;gap:.5rem}

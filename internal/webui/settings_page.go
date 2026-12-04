@@ -222,14 +222,57 @@ func rowSection(name, hint string) settingRow {
 // fields: the table follows the release, and showing it is what tells an
 // operator whether a word they are about to add is already covered.
 func rowReadonly(name, hint string, features []string, rewrites [][2]string) settingRow {
+	shown := make([]string, len(features))
+	for i, f := range features {
+		shown[i] = escapeInvisible(f)
+	}
 	diffs := make([]rewriteDiff, len(rewrites))
 	for i, rw := range rewrites {
-		diffs[i] = rewriteDiffOf(rw[0], rw[1])
+		d := rewriteDiffOf(rw[0], rw[1])
+		d.FromBefore, d.FromChanged, d.FromAfter = escapeInvisible(d.FromBefore), escapeInvisible(d.FromChanged), escapeInvisible(d.FromAfter)
+		d.ToBefore, d.ToChanged, d.ToAfter = escapeInvisible(d.ToBefore), escapeInvisible(d.ToChanged), escapeInvisible(d.ToAfter)
+		diffs[i] = d
 	}
 	return settingRow{
 		Key: "只读", Name: name, Hint: hint, Kind: "readonly",
-		Values: features, Pairs: rewrites, Diffs: diffs,
+		Values: shown, Pairs: rewrites, Diffs: diffs,
 	}
+}
+
+// escapeInvisible spells out characters a reader cannot see, so a pair that
+// differs only in a zero-width space or a lookalike letter stops looking like
+// it rewrites nothing.
+func escapeInvisible(s string) string {
+	clean := true
+	for _, r := range s {
+		if r == '\u200b' || r == '\u200c' || r == '\u200d' || r == '\ufeff' || (r < 0x20 && r != '\t') {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch r {
+		case '\u200b':
+			b.WriteString("⟨零宽空格⟩")
+		case '\u200c':
+			b.WriteString("⟨零宽非连接⟩")
+		case '\u200d':
+			b.WriteString("⟨零宽连接⟩")
+		case '\ufeff':
+			b.WriteString("⟨BOM⟩")
+		default:
+			if r < 0x20 && r != '\t' {
+				b.WriteString(fmt.Sprintf("⟨0x%02x⟩", r))
+				continue
+			}
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // The two read-only list lengths, formatted here so the template needs no
