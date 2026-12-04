@@ -327,6 +327,29 @@ func (s *Server) renderLoginStatus(w http.ResponseWriter, r *http.Request, d pag
 	sse.mergeFragments("#add-login-status", "outer", frag)
 }
 
+// refreshCredits fills in the balance of an account that just signed in. The
+// sampler only wakes every few minutes, so a new row would read zero until it
+// does even though the account has credits.
+func (s *Server) loadCredits(uid string) {
+	if s.opts.Upstream == nil || s.opts.Pool == nil || uid == "" {
+		return
+	}
+	accounts, _ := auth.LoadDir(s.opts.AuthDir)
+	for _, a := range accounts {
+		if a.UID != uid {
+			continue
+		}
+		c, err := s.opts.Upstream.Credits(a)
+		if err != nil {
+			log.Printf("WARN: [ui] credits uid=%s failed: %v", accountlogin.ShortState(uid), err)
+			return
+		}
+		s.opts.Pool.SetCredits(uid, c)
+		log.Printf("INFO: [ui] credits uid=%s = %d", accountlogin.ShortState(uid), c)
+		return
+	}
+}
+
 // syncPool re-reads the auth directory so a credential written a moment ago
 // shows up in the table immediately instead of after the watcher's next tick.
 // An unreadable directory is skipped for the same reason pool.Watch skips it:

@@ -144,7 +144,12 @@ func New(opts Options) (*Server, error) {
 		franken: http.StripPrefix("/ui/assets/franken/",
 			http.FileServerFS(frankenFS)),
 	}
-	s.signIns = newSignIns(opts, func(accountlogin.Result, string) { s.syncPool() })
+	s.signIns = newSignIns(opts, func(res accountlogin.Result, _ string) {
+		s.syncPool()
+		// The sampler runs every few minutes; without this the freshly added
+		// row would read zero until the next tick.
+		s.loadCredits(res.UID)
+	})
 	s.routes()
 	s.startSampler()
 	return s, nil
