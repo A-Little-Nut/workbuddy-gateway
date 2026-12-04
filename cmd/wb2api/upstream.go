@@ -35,6 +35,10 @@ func newUpstreamClient(cfg config.Config) *upstream.Client {
 	if cfg.Upstream.Gzip != nil {
 		c.GzipBody = *cfg.Upstream.Gzip
 	}
+	// Operator prompt rewrite: the mode and text come straight from config;
+	// the wire layer applies them after fingerprint sanitising.
+	c.PromptMode = cfg.Prompt.Mode
+	c.PromptText = cfg.Prompt.Text
 	c.HeaderTimeout = cfg.UpstreamTimeout()
 	c.IdleTimeout = parseOr(cfg.Upstream.IdleTimeout, 5*time.Minute)
 	c.HTTP.Timeout = cfg.UpstreamTimeout()

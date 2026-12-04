@@ -23,6 +23,8 @@ type Options struct {
 	Upstream *upstream.Client
 	// UI is mounted at /ui when non-nil.
 	UI http.Handler
+	// Limiter bounds the /v1 surface; nil means unlimited.
+	Limiter *Limiter
 }
 
 // NewRouter returns the gateway's HTTP handler.
@@ -44,6 +46,8 @@ func NewRouter(o Options) http.Handler {
 		})
 	})
 
+	limit := o.Limiter.middleware
+
 	auth := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if o.APIKey != "" {
@@ -57,7 +61,7 @@ func NewRouter(o Options) http.Handler {
 		}
 	}
 
-	mux.HandleFunc("GET /v1/models", auth(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /v1/models", limit(auth(func(w http.ResponseWriter, r *http.Request) {
 		type model struct {
 			ID            string `json:"id"`
 			Object        string `json:"object"`
@@ -80,17 +84,17 @@ func NewRouter(o Options) http.Handler {
 			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": out})
-	}))
+	})))
 
 	chat := &chatHandler{pool: o.Pool, up: o.Upstream}
-	mux.HandleFunc("POST /v1/chat/completions", auth(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/chat/completions", limit(auth(func(w http.ResponseWriter, r *http.Request) {
 		if o.Upstream == nil {
 			writeError(w, http.StatusServiceUnavailable, "upstream_unavailable",
 				"the gateway has no upstream client configured")
 			return
 		}
 		chat.serve(w, r)
-	}))
+	})))
 
 	mux.HandleFunc("GET /status", auth(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -114,7 +118,14 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, code, msg string) {
+	writeErrorType(w, status, "invalid_request_error", code, msg)
+}
+
+// writeErrorType is writeError with an explicit error type. Rate limiting and
+// authentication need their own type: a client that retries every
+// invalid_request_error would keep hammering a throttled endpoint.
+func writeErrorType(w http.ResponseWriter, status int, typ, code, msg string) {
 	writeJSON(w, status, map[string]any{
-		"error": map[string]any{"message": msg, "type": "invalid_request_error", "code": code},
+		"error": map[string]any{"message": msg, "type": typ, "code": code},
 	})
 }

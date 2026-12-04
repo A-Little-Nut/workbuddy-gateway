@@ -26,8 +26,30 @@ type Options struct {
 	BreakerCooldown   time.Duration
 	IdleWeightPerHour float64
 	IdleWeightMax     float64
-	Now               func() time.Time
+	// SessionAffinity pins a conversation to the account that served it.
+	SessionAffinity bool
+	AffinityTTL     time.Duration
+	// CreditFloor keeps accounts below this balance out of rotation.
+	CreditFloor int64
+	// ExpiryWarnDays is the horizon for the projected-exhaustion warning.
+	ExpiryWarnDays int
+	Now            func() time.Time
 }
+
+// creditSample is one observed balance, used to project when it runs out.
+// The upstream publishes no expiry date, so the projection is the only honest
+// answer to "when does this balance go away".
+type creditSample struct {
+	at      time.Time
+	credits int64
+}
+
+// affinityTTL is how long a conversation stays pinned to its account.
+const affinityTTL = 30 * time.Minute
+
+// maxCreditSamples bounds the per-account history. At the refresh cadence the
+// gateway uses it covers a day, which is long enough for a stable rate.
+const maxCreditSamples = 48
 
 type entry struct {
 	account *auth.Account
@@ -45,6 +67,13 @@ type entry struct {
 	consecutiveErrs int
 	authFails       int
 	modelBlocked    map[string]time.Time
+	samples         []creditSample
+}
+
+// binding records which account served a conversation and until when.
+type binding struct {
+	uid   string
+	until time.Time
 }
 
 // Pool is safe for concurrent use.
@@ -53,6 +82,8 @@ type Pool struct {
 	opts  Options
 	byUID map[string]*entry
 	rnd   *rand.Rand
+	// affinity maps conversation id -> account. Guarded by mu.
+	affinity map[string]binding
 }
 
 // New returns an empty pool.
@@ -61,8 +92,9 @@ func New(opts Options) *Pool {
 		opts.Now = time.Now
 	}
 	return &Pool{
-		opts:  opts,
-		byUID: make(map[string]*entry),
+		opts:     opts,
+		byUID:    make(map[string]*entry),
+		affinity: make(map[string]binding),
 		// Deterministic per process start is not required, but a seeded source
 		// keeps tests reproducible through SetRand.
 		rnd: rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x9e3779b9)),
@@ -155,16 +187,36 @@ func (p *Pool) Acquire() (*auth.Account, func(), error) { return p.AcquireFor(""
 
 // AcquireFor picks an account that can serve the given model.
 func (p *Pool) AcquireFor(model string) (*auth.Account, func(), error) {
+	return p.AcquireForSession(model, "")
+}
+
+// AcquireForSession is AcquireFor with a conversation id. When session
+// affinity is on and the conversation is still bound to a healthy account,
+// that account is used again: the upstream keeps one context per conversation,
+// and rotating mid-thread loses it.
+func (p *Pool) AcquireForSession(model, conversationID string) (*auth.Account, func(), error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
+
+	if e := p.pinnedLocked(conversationID, model, now); e != nil {
+		e.inFlight++
+		e.lastUsed = now
+		return e.account, func() { p.release(conversationID, e.account.UID) }, nil
+	}
 
 	var (
 		maxCredits int64
 		cands      []*entry
 	)
+	// Accounts below the floor are skipped, but only while something else can
+	// serve: a floor is a preference, not a way to take the whole pool down.
+	floor := p.opts.CreditFloor
 	for _, e := range p.byUID {
 		if !p.healthyForModel(e, now, model) {
+			continue
+		}
+		if floor > 0 && e.credits < floor {
 			continue
 		}
 		// Anti-thundering-herd: skip accounts picked microseconds ago, unless
@@ -197,7 +249,51 @@ func (p *Pool) AcquireFor(model string) (*auth.Account, func(), error) {
 	chosen.inFlight++
 	chosen.lastUsed = now
 	uid := chosen.account.UID
-	return chosen.account, func() { p.release(uid) }, nil
+	p.bindLocked(conversationID, uid, now)
+	return chosen.account, func() { p.release(conversationID, uid) }, nil
+}
+
+// pinnedLocked returns the bound account when the binding is still valid and
+// the account can serve this model. Expired or unusable bindings are dropped.
+func (p *Pool) pinnedLocked(conversationID, model string, now time.Time) *entry {
+	if !p.opts.SessionAffinity || conversationID == "" {
+		return nil
+	}
+	b, ok := p.affinity[conversationID]
+	if !ok {
+		return nil
+	}
+	if now.After(b.until) {
+		delete(p.affinity, conversationID)
+		return nil
+	}
+	e, ok := p.byUID[b.uid]
+	if !ok || !p.healthyForModel(e, now, model) {
+		delete(p.affinity, conversationID)
+		return nil
+	}
+	return e
+}
+
+// bindLocked pins (or refreshes) a conversation to an account.
+func (p *Pool) bindLocked(conversationID, uid string, now time.Time) {
+	if !p.opts.SessionAffinity || conversationID == "" {
+		return
+	}
+	ttl := p.opts.AffinityTTL
+	if ttl <= 0 {
+		ttl = affinityTTL
+	}
+	// Cheap garbage collection: a conversation that never comes back should
+	// not keep its binding forever, and nothing else sweeps this map.
+	if len(p.affinity) > 4096 {
+		for id, b := range p.affinity {
+			if now.After(b.until) {
+				delete(p.affinity, id)
+			}
+		}
+	}
+	p.affinity[conversationID] = binding{uid: uid, until: now.Add(ttl)}
 }
 
 // pickWeighted keeps a top-5 shortlist and draws from it by weight, which
@@ -232,12 +328,15 @@ func (p *Pool) pickWeighted(cands []*entry, maxCredits int64, now time.Time) *en
 	return list[len(list)-1].e
 }
 
-func (p *Pool) release(uid string) {
+func (p *Pool) release(conversationID, uid string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if e, ok := p.byUID[uid]; ok && e.inFlight > 0 {
 		e.inFlight--
 	}
+	// A served turn pushes the binding forward: an active conversation stays
+	// pinned, an abandoned one expires on its own.
+	p.bindLocked(conversationID, uid, p.now())
 }
 
 // Success records a served request and clears transient cooldowns.
@@ -320,13 +419,64 @@ func (p *Pool) ClearCooldown(uid string) {
 	}
 }
 
-// SetCredits records the balance seen for an account.
+// SetCredits records the balance seen for an account and keeps a sample so the
+// burn rate, and therefore the projected exhaustion, can be reported.
 func (p *Pool) SetCredits(uid string, credits int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if e, ok := p.byUID[uid]; ok {
-		e.credits = credits
+	e, ok := p.byUID[uid]
+	if !ok {
+		return
 	}
+	e.credits = credits
+	now := p.now()
+	if n := len(e.samples); n > 0 && e.samples[n-1].credits == credits {
+		// Unchanged balance: refresh the timestamp of the last sample instead
+		// of growing the ring with identical points.
+		e.samples[n-1].at = now
+		return
+	}
+	e.samples = append(e.samples, creditSample{at: now, credits: credits})
+	if len(e.samples) > maxCreditSamples {
+		e.samples = e.samples[len(e.samples)-maxCreditSamples:]
+	}
+}
+
+// Trend projects when an account's balance runs out.
+//
+// The upstream returns a balance and no expiry date, so "expiring" cannot be
+// read from it directly. What can be measured is how fast the balance falls:
+// the burn rate between the oldest and newest sample. daysLeft is 0 when the
+// rate is not negative (nothing is being spent) and +Inf is not representable
+// in JSON, so callers should treat daysLeft<=0 as "no projection".
+func (p *Pool) Trend(uid string) (burnPerDay, daysLeft float64) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	e, ok := p.byUID[uid]
+	if !ok {
+		return 0, 0
+	}
+	return trendOf(e.samples)
+}
+
+func trendOf(samples []creditSample) (burnPerDay, daysLeft float64) {
+	if len(samples) < 2 {
+		return 0, 0
+	}
+	first, last := samples[0], samples[len(samples)-1]
+	span := last.at.Sub(first.at).Hours()
+	if span < 0.5 { // too short to mean anything
+		return 0, 0
+	}
+	drop := float64(first.credits - last.credits)
+	if drop <= 0 {
+		return 0, 0
+	}
+	burnPerDay = drop / (span / 24)
+	if burnPerDay <= 0 {
+		return 0, 0
+	}
+	return burnPerDay, float64(last.credits) / burnPerDay
 }
 
 // Servable reports whether at least one account could take a request.

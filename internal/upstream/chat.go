@@ -52,6 +52,10 @@ type Client struct {
 	SanitizeFingerprints bool
 	GzipBody             bool
 
+	// Operator-controlled system prompt rewrite; empty mode means untouched.
+	PromptMode string
+	PromptText string
+
 	GlobalEnabled     bool
 	ChatBaseCN        string
 	ChatBaseGlobal    string
@@ -112,6 +116,9 @@ func (c *Client) chatBase(a *auth.Account) string {
 func (c *Client) prepareBody(body []byte, uid, conversationID, realm string) []byte {
 	efforts, defaults := c.effortsSnapshot(realm)
 	body = PrepareBodyOptWithEffortsAndDefault(body, c.SanitizeFingerprints, efforts, defaults)
+	// Operator prompt runs after sanitising: the client's text is already the
+	// upstream-compatible wording, so appending keeps both sets of rules.
+	body = ApplyPrompt(body, c.PromptMode, c.PromptText)
 	return InjectPromptCacheKey(body, uid, conversationID)
 }
 

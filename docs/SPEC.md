@@ -86,13 +86,37 @@ Status: M0–M4 landed. Remaining known gaps are listed under "Known gaps".
 - Protocol conversion (Anthropic/Gemini). One protocol in, one protocol out.
 - Python compatibility. Scripts are JavaScript from M3 onwards.
 
+## Tuning surface
+
+Five behaviours are configurable and enforced in-process. Each defaults to
+"changes nothing", so an existing config keeps its current behaviour:
+
+- `rate_limit` — a token bucket per caller (the API key) on `/v1`, answering
+  `429 rate_limit_exceeded` with `Retry-After`. Disabled by default.
+- `prompt` — system-message rewrite, see Known gaps.
+- `pool.session_affinity` + `pool.affinity_ttl` — a conversation stays on the
+  account that served it while that account is healthy, so the upstream keeps
+  one context instead of interleaving several. Bindings expire on their own and
+  are refreshed by each served turn.
+- `pool.credit_floor` — accounts below the floor are skipped while a richer
+  account can serve. It is a preference: if every account is below the floor the
+  pool still serves rather than failing the request.
+- `pool.expiry_warn_days` — the upstream publishes a balance and no expiry date,
+  so "expiring" is measured, not read: the pool keeps balance samples and
+  projects days-to-zero from the observed burn rate. `Status.BurnPerDay`,
+  `DaysLeft` and `Expiring` carry the result to `/status` and the UI.
+
 ## Known gaps
 
 - Effort downgrade uses the live catalogue: each model's accepted levels and
   default come from the model refresh, per realm. Without a catalogue (first
   start, upstream unreachable) the request passes through unchanged.
-- Prompt modes (`custom`/`append`) are not ported; the gateway sends the client
-  system prompt through unchanged, with fingerprint sanitisation on top.
+- Prompt modes are `off`, `append` and `override` (`prompt.mode` +
+  `prompt.text`). They run after fingerprint sanitisation, so appending keeps
+  both the client's upstream-compatible wording and the operator's rules. A
+  `custom` mode that replaces the whole message list is still not ported: it
+  would have to rebuild messages the client sent, and the upstream checks that
+  shape.
 - Activity report and cat-travel style tasks are not ported. Check-in and
   keep-alive cover account survival and credit accrual.
 - Per-account egress routes were dropped with the review fixes: the `proxy`

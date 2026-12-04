@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0 — 2026-12-04
+
+### Added
+
+- `rate_limit`: per-caller token bucket on `/v1` (429 + `Retry-After`).
+- `prompt`: operator system prompt with `append` and `override` modes, applied
+  after fingerprint sanitising.
+- `pool.session_affinity` / `pool.affinity_ttl`: a conversation stays on the
+  account that served it, so the upstream keeps one context.
+- `pool.credit_floor`: low-balance accounts leave rotation while a richer one
+  can serve; the pool still serves when every account is below the floor.
+- `pool.expiry_warn_days`: balance samples project days-to-zero from the
+  observed burn rate, surfaced as `BurnPerDay`/`DaysLeft`/`Expiring` in
+  `/status` and the account table. The upstream exposes no expiry date, so this
+  is a measurement, not a field read.
+
 ## 0.3.1 — 2026-12-04
 
 ### Removed

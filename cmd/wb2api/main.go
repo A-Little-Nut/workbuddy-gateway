@@ -82,6 +82,10 @@ func serve(configPath string) error {
 		BreakerCooldown:   cfg.BreakerCooldown(),
 		IdleWeightPerHour: cfg.Pool.IdleWeightPerHour,
 		IdleWeightMax:     cfg.Pool.IdleWeightMax,
+		SessionAffinity:   cfg.Pool.SessionAffinity,
+		AffinityTTL:       cfg.AffinityTTL(),
+		CreditFloor:       cfg.Pool.CreditFloor,
+		ExpiryWarnDays:    cfg.Pool.ExpiryWarnDays,
 	})
 	// Load once synchronously: the model refresh below needs an account, and a
 	// goroutine-only load would race with it on startup.
@@ -145,6 +149,7 @@ func serve(configPath string) error {
 			Pool:        p,
 			Upstream:    up,
 			UI:          ui,
+			Limiter:     limiter(cfg),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		// A client that stalls mid-body would otherwise hold an in-flight slot
@@ -193,4 +198,13 @@ func serve(configPath string) error {
 		log.Printf("save state on exit: %v", err)
 	}
 	return nil
+}
+
+// limiter builds the /v1 rate limiter from config. A disabled limiter is nil,
+// which the router treats as unlimited.
+func limiter(cfg config.Config) *httpapi.Limiter {
+	if !cfg.RateLimit.Enabled {
+		return nil
+	}
+	return httpapi.NewLimiter(cfg.RateLimit.PerMinute)
 }

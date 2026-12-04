@@ -12,15 +12,41 @@ import (
 
 // Config is the on-disk configuration (config.json).
 type Config struct {
-	Listen    string   `json:"listen"`
-	APIKey    string   `json:"api_key"`
-	AuthDir   string   `json:"auth_dir"`
-	StateFile string   `json:"state_file"`
-	Models    []string `json:"models"`
-	Upstream  Upstream `json:"upstream"`
-	Pool      Pool     `json:"pool"`
-	UI        UI       `json:"ui"`
-	Tasks     Tasks    `json:"tasks"`
+	Listen    string    `json:"listen"`
+	APIKey    string    `json:"api_key"`
+	AuthDir   string    `json:"auth_dir"`
+	StateFile string    `json:"state_file"`
+	Models    []string  `json:"models"`
+	RateLimit RateLimit `json:"rate_limit"`
+	Prompt    Prompt    `json:"prompt"`
+	Upstream  Upstream  `json:"upstream"`
+	Pool      Pool      `json:"pool"`
+	UI        UI        `json:"ui"`
+	Tasks     Tasks     `json:"tasks"`
+}
+
+// RateLimit bounds how many requests one API key may issue per minute.
+type RateLimit struct {
+	Enabled   bool `json:"enabled"`
+	PerMinute int  `json:"per_minute"`
+}
+
+// Prompt modes for rewriting the system message of an outbound request.
+const (
+	// PromptOff leaves the client's messages untouched.
+	PromptOff = "off"
+	// PromptAppend keeps the client's system text and appends Text after it.
+	PromptAppend = "append"
+	// PromptOverride replaces every system message with Text.
+	PromptOverride = "override"
+)
+
+// Prompt rewrites the system message of requests that pass through the
+// gateway. It runs after fingerprint sanitising, so the client's own wording
+// is already the upstream-compatible one when Text is appended.
+type Prompt struct {
+	Mode string `json:"mode"`
+	Text string `json:"text"`
 }
 
 // Upstream holds CodeBuddy endpoint settings.
@@ -56,6 +82,17 @@ type Pool struct {
 	BreakerCooldown   string  `json:"breaker_cooldown"`
 	IdleWeightPerHour float64 `json:"idle_weight_per_hour"`
 	IdleWeightMax     float64 `json:"idle_weight_max"`
+	// SessionAffinity pins a conversation to the account that served it, so
+	// the upstream side keeps one context instead of interleaving several.
+	SessionAffinity bool   `json:"session_affinity"`
+	AffinityTTL     string `json:"affinity_ttl"`
+	// CreditFloor keeps accounts below this balance out of rotation, so a
+	// nearly empty account is not drained by a burst before check-in refills it.
+	CreditFloor int64 `json:"credit_floor"`
+	// ExpiryWarnDays is the horizon used to flag an account whose balance is
+	// projected to run out. The upstream publishes no expiry date, so the
+	// projection is derived from the observed burn rate.
+	ExpiryWarnDays int `json:"expiry_warn_days"`
 }
 
 // UI holds the admin interface settings.
@@ -85,6 +122,8 @@ func Default() Config {
 			GlobalEnabled: true,
 			DeviceToken:   "",
 		},
+		RateLimit: RateLimit{PerMinute: 600},
+		Prompt:    Prompt{Mode: PromptOff},
 		Pool: Pool{
 			MaxInFlight:       3,
 			MinPickGap:        "100ms",
@@ -95,6 +134,9 @@ func Default() Config {
 			BreakerCooldown:   "30m",
 			IdleWeightPerHour: 0.5,
 			IdleWeightMax:     5,
+			SessionAffinity:   true,
+			AffinityTTL:       "30m",
+			ExpiryWarnDays:    7,
 		},
 		UI: UI{
 			SessionTTL: "12h",
@@ -146,6 +188,7 @@ func (c *Config) Validate() error {
 		"pool.soft_cooldown_max":  c.Pool.SoftCooldownMax,
 		"pool.hard_cooldown":      c.Pool.HardCooldown,
 		"pool.breaker_cooldown":   c.Pool.BreakerCooldown,
+		"pool.affinity_ttl":       c.Pool.AffinityTTL,
 		"ui.session_ttl":          c.UI.SessionTTL,
 	} {
 		if _, err := time.ParseDuration(v); err != nil {
@@ -157,6 +200,27 @@ func (c *Config) Validate() error {
 	}
 	if c.Pool.BreakerThreshold < 0 {
 		return errors.New("pool.breaker_threshold must not be negative")
+	}
+	if c.Pool.CreditFloor < 0 {
+		return errors.New("pool.credit_floor must not be negative")
+	}
+	if c.Pool.ExpiryWarnDays < 0 {
+		return errors.New("pool.expiry_warn_days must not be negative")
+	}
+	if c.RateLimit.PerMinute < 0 {
+		return errors.New("rate_limit.per_minute must not be negative")
+	}
+	if c.RateLimit.Enabled && c.RateLimit.PerMinute == 0 {
+		return errors.New("rate_limit.enabled requires rate_limit.per_minute")
+	}
+	switch c.Prompt.Mode {
+	case "", PromptOff:
+	case PromptAppend, PromptOverride:
+		if strings.TrimSpace(c.Prompt.Text) == "" {
+			return fmt.Errorf("prompt.mode=%s requires prompt.text", c.Prompt.Mode)
+		}
+	default:
+		return fmt.Errorf("prompt.mode must be off, append or override, got %q", c.Prompt.Mode)
 	}
 	for kind, hours := range c.Tasks.Hours {
 		for _, h := range hours {
@@ -175,6 +239,7 @@ func (c *Config) SoftCooldown() time.Duration    { return mustParse(c.Pool.SoftC
 func (c *Config) SoftCooldownMax() time.Duration { return mustParse(c.Pool.SoftCooldownMax) }
 func (c *Config) HardCooldown() time.Duration    { return mustParse(c.Pool.HardCooldown) }
 func (c *Config) BreakerCooldown() time.Duration { return mustParse(c.Pool.BreakerCooldown) }
+func (c *Config) AffinityTTL() time.Duration     { return mustParse(c.Pool.AffinityTTL) }
 func (c *Config) SessionTTL() time.Duration      { return mustParse(c.UI.SessionTTL) }
 
 func mustParse(v string) time.Duration {
