@@ -5,11 +5,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/auth"
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
+	"git.nite07.com/nite/workbuddy-gateway/internal/store"
 	"git.nite07.com/nite/workbuddy-gateway/internal/upstream"
 )
 
@@ -130,5 +132,119 @@ func TestChatRotatesAccountOnRateLimit(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatalf("upstream calls = %d, want 2 (one rate-limited, one success)", calls)
+	}
+}
+
+// sseFramesWithCredit is the shape the upstream really sends: the last frame
+// carries usage, and usage carries credit — the per-request charge.
+const sseFramesWithCredit = `data: {"id":"c1","model":"m","choices":[{"delta":{"role":"assistant","content":""}}]}
+
+data: {"id":"c1","model":"m","choices":[{"delta":{"content":"hello"}}]}
+
+data: {"id":"c1","model":"m","choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":47,"completion_tokens":169,"total_tokens":216,"credit":0.02,"prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":47}}
+
+data: [DONE]
+
+`
+
+// TestChatRecordsUsagePerModelAndAccount covers both relay paths: streaming and
+// aggregated responses must file the same row. The model recorded is the one the
+// client asked for, not the name the upstream echoes back.
+func TestChatRecordsUsagePerModelAndAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stream bool
+	}{
+		{name: "aggregated"},
+		{name: "stream", stream: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, sseFramesWithCredit)
+			}))
+			defer srv.Close()
+
+			up := upstream.New()
+			up.ChatBaseCN = srv.URL
+			p := pool.New(pool.Options{})
+			p.Sync([]*auth.Account{{UID: "acc-1", AccessToken: "tok"}})
+			st, err := store.Open(t.TempDir())
+			if err != nil {
+				t.Fatalf("open store: %v", err)
+			}
+			h := NewRouter(Options{APIKey: "k", Pool: p, Upstream: up, Usage: st})
+
+			body := `{"model":"deepseek-v4.1-flash","messages":[{"role":"user","content":"hi"}],"stream":` +
+				strconv.FormatBool(tc.stream) + `}`
+			req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer k")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+			}
+
+			rows, err := st.UsageRows(store.UsageQuery{ByAccount: true})
+			if err != nil {
+				t.Fatalf("rows: %v", err)
+			}
+			if len(rows) != 1 {
+				t.Fatalf("rows = %#v, want one model×account row", rows)
+			}
+			got := rows[0]
+			if got.Model != "deepseek-v4.1-flash" || got.Account != "acc-1" {
+				t.Fatalf("row key = %q/%q", got.Model, got.Account)
+			}
+			if got.Requests != 1 || got.CreditSeen != 1 {
+				t.Fatalf("requests = %d, credit seen = %d", got.Requests, got.CreditSeen)
+			}
+			if diff := got.Credit - 0.02; diff > 1e-9 || diff < -1e-9 {
+				t.Fatalf("credit = %v, want 0.02", got.Credit)
+			}
+			if got.PromptTokens != 47 || got.CompletionTokens != 169 || got.CacheMissTokens != 47 {
+				t.Fatalf("tokens = %#v", got)
+			}
+		})
+	}
+}
+
+// TestChatRecordsUsageWithoutCreditAsUnobserved: sseFrames carries usage but no
+// credit field. The request is counted, the charge is left unobserved.
+func TestChatRecordsUsageWithoutCreditAsUnobserved(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, sseFrames)
+	}))
+	defer srv.Close()
+
+	up := upstream.New()
+	up.ChatBaseCN = srv.URL
+	p := pool.New(pool.Options{})
+	p.Sync([]*auth.Account{{UID: "acc-1", AccessToken: "tok"}})
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	h := NewRouter(Options{APIKey: "k", Pool: p, Upstream: up, Usage: st})
+
+	body := `{"model":"m","messages":[{"role":"user","content":"hi"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer k")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rows, err := st.UsageRows(store.UsageQuery{})
+	if err != nil {
+		t.Fatalf("rows: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("rows = %#v", rows)
+	}
+	if rows[0].Requests != 1 || rows[0].CreditSeen != 0 || rows[0].Credit != 0 {
+		t.Fatalf("row = %#v, want one request with no credit observation", rows[0])
 	}
 }

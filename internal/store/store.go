@@ -1,23 +1,27 @@
 // Package store persists the time-series data rendered by the admin UI.
 //
-// A Store owns a directory holding two JSON files:
+// A Store owns a directory holding three JSON files:
 //
 //	samples.json  credit samples, one entry per account poll
 //	runs.json     task run records (checkin, activity, keepalive)
+//	usage.json    per-request upstream usage, bucketed by day, model and account
 //
-// Both files are JSON arrays and are written atomically: the payload goes to a
+// All three are JSON arrays and are written atomically: the payload goes to a
 // temporary file in the same directory, is fsynced and then renamed over the
 // target, so a crash or a concurrent reader never observes a partial file.
 //
-// On disk both files are ordered oldest first: samples.json groups records by
+// On disk every file is ordered oldest first: samples.json groups records by
 // account (lexical order) and keeps each account's points in ascending time
-// order, runs.json is a single ascending timeline. Note that Runs returns the
-// newest records first even though the file stores them the other way round.
+// order, runs.json is a single ascending timeline, usage.json is ordered by day,
+// model and account. Note that Runs returns the newest records first even though
+// the file stores them the other way round.
 //
 // The retained history is small by construction (per-account and global caps
 // are enforced on every append), so a Store keeps the whole history in memory
-// and rewrites the affected file when it is appended to. Reads are served from
-// memory and never touch the disk.
+// and rewrites the affected file when it is appended to. Usage is the one
+// exception to "rewrite when appended": it is on the chat hot path, so its file
+// write is debounced (see usage.go). Reads are served from memory and never
+// touch the disk.
 package store
 
 import (
@@ -65,7 +69,7 @@ type Run struct {
 	Delta   int64     `json:"delta,omitempty"`  // credit change, checkin only
 }
 
-// Store is a concurrency-safe file-backed history of samples and runs.
+// Store is a concurrency-safe file-backed history of samples, runs and usage.
 //
 // The zero Store is not usable; call Open.
 type Store struct {
@@ -76,6 +80,11 @@ type Store struct {
 	samples map[string][]Sample
 	// runs is sorted ascending by At.
 	runs []Run
+	// usage is keyed by day, model and account. Its file write is debounced,
+	// so the map is the authoritative state and dirty marks an unwritten change.
+	usage      map[usageKey]UsageBucket
+	usageDirty bool
+	usageWrote time.Time
 
 	// now is a test seam; production always uses time.Now.
 	now func() time.Time
@@ -132,9 +141,14 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	usage, err := readUsage(filepath.Join(dir, usageFile))
+	if err != nil {
+		return nil, err
+	}
 	s := &Store{dir: dir, now: time.Now}
 	s.samples = normalizeSamples(samples)
 	s.runs = normalizeRuns(runs)
+	s.usage = usage
 	return s, nil
 }
 

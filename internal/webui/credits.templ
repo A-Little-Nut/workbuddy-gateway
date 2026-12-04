@@ -19,7 +19,7 @@ templ creditsContent(d page) {
 			<div class="page-actions">
 				<!-- uk-select emits uk-select:input, which the shell's shim re-emits as
 				     a bubbling change event; the value rides in evt.detail. -->
-				<uk-select name="account" value={ d.AccountFilter } icon="chevron-down" style="width:12rem;max-width:100%" title={ d.AccountFilterTitle } aria-label="按账号筛选" cls-custom="uk-input uk-form-small" data-on-change="@get('/ui/credits?account=' + encodeURIComponent(evt.detail ? evt.detail.value : ''))">
+				<uk-select name="account" value={ d.AccountFilter } icon="chevron-down" style="width:12rem;max-width:100%" title={ d.AccountFilterTitle } aria-label="按账号筛选" cls-custom="uk-input uk-form-small" data-on-change={ dataGetAccount(d.UsageAccountBase) }>
 					<select hidden>
 						<option value="">全部账号</option>
 						for _, opt := range d.AccountOptions {
@@ -51,6 +51,8 @@ templ creditsContent(d page) {
 		<div class="uk-card uk-card-default section-gap">
 			@CreditsLedger(d)
 		</div>
+
+		@CreditsUsage(d)
 	</section>
 }
 
@@ -134,5 +136,156 @@ templ CreditsLedger(d page) {
 				</b> · 按采样差值推算</span>
 			</div>
 		}
+	</div>
+}
+
+// CreditsUsage is the per-model card. Its numbers come from the upstream's
+// usage object, not from balance sampling, so it states that separately: the
+// ledger above is inferred, this table is declared.
+//
+// Rows are the model totals for the selected range; a row opens the per-account
+// breakdown of that model. Both selections live in the query string, so the
+// cards patch in place and the URL stays shareable.
+templ CreditsUsage(d page) {
+	<div id="credits-usage" class="uk-card uk-card-default section-gap">
+		<div class="uk-card-body">
+			<div class="card-head">
+				<div>
+					<div class="card-title">按模型</div>
+					<p class="cell-sub">来自上游响应 usage.credit：每次请求声明的扣费，不是余额差值。点某一行看它的账号明细。</p>
+				</div>
+				<div class="row-actions">
+					for _, w := range d.UsageWindows {
+						if w.Active {
+							<button type="button" class="uk-btn uk-btn-primary uk-btn-xs" data-on-click={ dataGet(w.Href) }>{ w.Label }</button>
+						} else {
+							<button type="button" class="uk-btn uk-btn-default uk-btn-xs" data-on-click={ dataGet(w.Href) }>{ w.Label }</button>
+						}
+					}
+				</div>
+			</div>
+			if d.UsageModel != "" {
+				<div class="chips" style="margin-bottom:.75rem">
+					<span class="chip">模型 · { d.UsageModel }</span>
+				</div>
+			}
+			if d.UsageEmpty != "" {
+				<div class="empty">
+					<div class="empty-icon">
+						<uk-icon icon="chart-no-axes-column" width="22" height="22" stroke-width="1.4"></uk-icon>
+					</div>
+					<div class="card-title">{ d.UsageEmpty }</div>
+					<p class="t-dim">{ d.UsageDetail }</p>
+				</div>
+			} else {
+				<div style="overflow-x:auto">
+					<table class="uk-table uk-table-divider uk-table-hover uk-table-middle">
+						<thead>
+							<tr>
+								<th>模型</th>
+								<th class="uk-text-right">请求</th>
+								<th class="uk-text-right">输入</th>
+								<th class="uk-text-right">输出</th>
+								<th class="uk-text-right">缓存命中</th>
+								<th class="uk-text-right">积分</th>
+								<th class="uk-text-right">未观测</th>
+								<th></th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, row := range d.UsageRows {
+								<tr class="row-click" data-on-click={ dataGet(row.Href) } title="查看该模型的按账号明细">
+									<td class="mono">
+										if row.Selected {
+											<b>{ row.Model }</b>
+										} else {
+											{ row.Model }
+										}
+									</td>
+									<td class="uk-text-right num">{ formatAmount(row.Requests) }</td>
+									<td class="uk-text-right num">{ formatAmount(row.PromptTokens) }</td>
+									<td class="uk-text-right num">{ formatAmount(row.CompletionTokens) }</td>
+									<td class="uk-text-right num">{ row.CacheRate }</td>
+									<td class="uk-text-right num">{ row.Credit }</td>
+									<td class="uk-text-right num">
+										if row.Unseen > 0 {
+											{ formatAmount(row.Unseen) }
+										} else {
+											—
+										}
+									</td>
+									<td class="uk-text-right">
+										if row.Selected {
+											<uk-icon icon="chevron-down" width="16" height="16" stroke-width="1.6"></uk-icon>
+										} else {
+											<uk-icon icon="chevron-right" width="16" height="16" stroke-width="1.6"></uk-icon>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+				<div class="card-foot-line">
+					<span>合计 <b class="num">{ formatAmount(d.UsageRequests) }</b> 次请求 · 积分 <b class="num">{ d.UsageCredit }</b></span>
+					<span>
+						if d.UsageUnseen > 0 {
+							其中 <b class="num">{ formatAmount(d.UsageUnseen) }</b> 次未带 credit，不计入积分
+						} else {
+							全部请求都带 credit
+						}
+					</span>
+				</div>
+				if len(d.UsageAccounts) > 0 {
+					<div class="card-head" style="margin-top:1rem;margin-bottom:.5rem">
+						<div class="card-title">模型 { d.UsageModel } · 按账号</div>
+						<button type="button" class="uk-btn uk-btn-ghost uk-btn-xs" data-on-click={ dataGet(creditsURL(d.AccountFilter, d.UsageWindow, "")) }>清除模型筛选</button>
+					</div>
+					<div style="overflow-x:auto">
+						<table class="uk-table uk-table-divider uk-table-hover uk-table-middle">
+							<thead>
+								<tr>
+									<th>账号</th>
+									<th class="uk-text-right">请求</th>
+									<th class="uk-text-right">输入</th>
+									<th class="uk-text-right">输出</th>
+									<th class="uk-text-right">缓存命中</th>
+									<th class="uk-text-right">积分</th>
+									<th class="uk-text-right">未观测</th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, row := range d.UsageAccounts {
+									<tr>
+										<td>
+											<div class="cell-main">
+												if row.Name != "" {
+													{ row.Name }
+												} else {
+													未知账号
+												}
+											</div>
+											<div class="cell-sub mono">{ row.Account }</div>
+										</td>
+										<td class="uk-text-right num">{ formatAmount(row.Requests) }</td>
+										<td class="uk-text-right num">{ formatAmount(row.PromptTokens) }</td>
+										<td class="uk-text-right num">{ formatAmount(row.CompletionTokens) }</td>
+										<td class="uk-text-right num">{ row.CacheRate }</td>
+										<td class="uk-text-right num">{ row.Credit }</td>
+										<td class="uk-text-right num">
+											if row.Unseen > 0 {
+												{ formatAmount(row.Unseen) }
+											} else {
+												—
+											}
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
+			}
+		</div>
 	</div>
 }

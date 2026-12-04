@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.5.0 — 2026-12-05
+
+### Added
+
+- `usage.json`: per-model credit accounting from the upstream's own `usage`
+  object. `credit` is the charge for one request, which is the only figure that
+  can be attributed to a model — the billing endpoint returns balance snapshots
+  and a delta between two of them cannot say who spent it. Buckets are keyed by
+  day × model × account, kept for 30 days, and written at most once per 30 s with
+  a flush on shutdown.
+- Credits page: a "按模型" card with today / 7-day / 30-day ranges, ranked by
+  credit spent, and a per-account breakdown for the selected model. It carries
+  its own wording ("来自上游响应 usage.credit") and stays separate from the
+  sampled ledger above it.
+- `upstream.StreamObserved`: relays a stream byte-for-byte and reports the usage
+  the upstream declared, so the streaming path records without buffering or
+  rewriting the client's response.
+
+### Notes
+
+- A response without a `credit` field is an unobserved charge, not a free
+  request: it is counted, excluded from the credit sum, and shown as "未观测".
+  Same for a client that disconnects before the final usage frame.
+- README's "为什么没有请求统计" is replaced by "用量与积分统计": the gateway now
+  records upstream-declared usage for its own admin page, and still exposes no
+  stats API and no per-caller accounting.
+
 ## 0.4.0 — 2026-12-04
 
 ### Added
