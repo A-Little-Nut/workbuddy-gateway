@@ -225,6 +225,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/disable", s.requireSession(s.disable))
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/enable", s.requireSession(s.enable))
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/cooldown/clear", s.requireSession(s.clearCooldown))
+	s.mux.HandleFunc("POST /ui/accounts/{uid}/priority", s.requireSession(s.setAccountPriority))
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/credits", s.requireSession(s.refreshCredits))
 	s.mux.HandleFunc("POST /ui/credits", s.requireSession(s.refreshAllCredits))
 	s.mux.HandleFunc("GET /ui/accounts/new", s.requireSession(s.addAccountForm))
@@ -646,6 +647,40 @@ func (s *Server) disable(w http.ResponseWriter, r *http.Request) { s.accountActi
 func (s *Server) enable(w http.ResponseWriter, r *http.Request)  { s.accountAction(w, r, "enable") }
 func (s *Server) clearCooldown(w http.ResponseWriter, r *http.Request) {
 	s.accountAction(w, r, "cooldown/clear")
+}
+
+// priorityRangeMsg is the one wording for a rejected priority value. The input
+// bounds and the server check share it so the two cannot disagree.
+const priorityRangeMsg = "优先级必须是 0–100 之间的整数。"
+
+// setAccountPriority saves one account's pick priority. Priority orders the
+// next pick only; a request already in flight keeps its account.
+func (s *Server) setAccountPriority(w http.ResponseWriter, r *http.Request) {
+	if !s.checkCSRF(r) {
+		http.Error(w, "bad csrf token", http.StatusForbidden)
+		return
+	}
+	uid := r.PathValue("uid")
+	if _, ok := s.accountStatus(uid); !ok {
+		http.NotFound(w, r)
+		return
+	}
+	notice := ""
+	priority, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("priority")))
+	if err != nil {
+		notice = priorityRangeMsg
+	} else if err := s.opts.Pool.SetPriority(uid, priority); err != nil {
+		notice = priorityRangeMsg
+	}
+	if wantsDatastar(r) {
+		s.patchAccounts(w, r, notice)
+		return
+	}
+	if notice != "" {
+		http.Error(w, notice, http.StatusBadRequest)
+		return
+	}
+	http.Redirect(w, r, "/ui/accounts", http.StatusSeeOther)
 }
 
 func (s *Server) accountAction(w http.ResponseWriter, r *http.Request, action string) {

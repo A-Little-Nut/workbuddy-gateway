@@ -40,7 +40,7 @@
 | POST | `/ui/settings` | 保存整份设置到 `config.json` |
 | POST | `/ui/settings/reset` | 表单恢复默认（不写盘） |
 | GET | `/ui/settings/prompt` | 默认系统提示词弹层片段 |
-| POST | `/ui/accounts/{uid}/disable` `…/enable` `…/cooldown/clear` `…/credits` | 账号动作 |
+| POST | `/ui/accounts/{uid}/disable` `…/enable` `…/cooldown/clear` `…/priority` `…/credits` | 账号动作 |
 | POST | `/ui/credits` | 全量刷新积分 |
 | GET/POST | `/ui/accounts/new` | 添加账号：Datastar 得到弹层片段，普通请求得到 `AddAccountPage` |
 | GET | `/ui/accounts/new/{state}` | 等待页 `LoginWaitPage` |
@@ -60,12 +60,14 @@
 | 界面数据 | 来源 |
 |---|---|
 | 账号列表、冷却、成功/失败计数、余额 | `pool.Snapshot()` |
-| 账号动作 | `pool.Disable/Enable/ClearCooldown/SetCredits` |
+| 账号动作 | `pool.Disable/Enable/ClearCooldown/SetPriority/SetCredits` |
 | 积分余额 | `upstream.Credits`（`/billing/meter/get-user-resource`） |
 | 积分流水 | `internal/store` 的余额采样，相邻采样差即收支；签到成功额外记一条已知奖励 |
 | 模型目录与倍率 | 每个账号的模型列表取并集，60 秒缓存 |
 | 任务执行记录 | 调度器每执行完写一条 run（时间、任务、账号、耗时、结果、积分变化） |
 | 设置 | `config.Config` 的内存副本；保存成功后原子写回 `config.json` |
+
+账号优先级（0–100，默认 0）是运行状态，存在 `config.state_file` 的 `accounts.<uid>.priority`，不写进 `auths/*.json`——登录刷新会重写凭据文件。挑选时先按优先级分档，只看最高的、仍有健康账号的那一档；保底积分、最小选取间隔和积分/空闲权重只在档内生效。它只决定下一次挑选，不抢占已经在跑的请求；高优先级账号全部冷却/禁用/熔断时自然回落到下一档。
 
 文件存储：`internal/store` 在 `config.state_file` 所在目录的 `data/` 下维护两个 JSON 数组——
 

@@ -15,6 +15,19 @@ import (
 // ErrNoAccount means every account is disabled, cooling down or saturated.
 var ErrNoAccount = errors.New("pool: no usable account")
 
+// ErrPriorityRange is returned by SetPriority for a value outside
+// PriorityMin..PriorityMax.
+var ErrPriorityRange = errors.New("pool: priority out of range")
+
+// Priority bounds. A priority is the operator's preference for which account
+// serves the next request, not a share of the traffic: a higher value wins
+// outright, and accounts in the winning band are ordered by the pool's usual
+// weight. Zero is the default for every account.
+const (
+	PriorityMin = 0
+	PriorityMax = 100
+)
+
 // Options tunes selection and cooldowns.
 type Options struct {
 	MinPickGap        time.Duration
@@ -60,6 +73,7 @@ type entry struct {
 	breakerUntil    time.Time
 	disabled        bool // set by the gateway
 	manualDisabled  bool // set by the operator
+	priority        int  // operator preference; higher is picked first
 	reason          string
 	inFlight        int
 	success         int64
@@ -103,6 +117,38 @@ func New(opts Options) *Pool {
 
 // SetRand swaps the random source. Tests only.
 func (p *Pool) SetRand(r *rand.Rand) { p.mu.Lock(); p.rnd = r; p.mu.Unlock() }
+
+// SetPriority records the operator's preference for one account. Higher
+// priorities are picked first; equal priorities fall back to the existing
+// weighted selection. It is not preemption: a request already in flight keeps
+// its account, and the value only affects the next Acquire. The value lives in
+// the pool's state file rather than the credential file, because a token
+// refresh rewrites the latter.
+//
+// An unknown uid is a no-op, matching the other setters; a value outside
+// PriorityMin..PriorityMax returns ErrPriorityRange.
+func (p *Pool) SetPriority(uid string, priority int) error {
+	if priority < PriorityMin || priority > PriorityMax {
+		return ErrPriorityRange
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if e, ok := p.byUID[uid]; ok {
+		e.priority = priority
+	}
+	return nil
+}
+
+// Priority returns the operator priority for one account, zero when unset or
+// unknown.
+func (p *Pool) Priority(uid string) int {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if e, ok := p.byUID[uid]; ok {
+		return e.priority
+	}
+	return 0
+}
 
 // Sync aligns the pool with the given accounts: new ones are added, existing
 // ones keep their runtime state with the credential refreshed, and accounts no
@@ -162,8 +208,8 @@ func (p *Pool) healthyForModel(e *entry, now time.Time, model string) bool {
 }
 
 // weight is the three-factor score: credits share, idle compensation, and the
-// account's manual multiplier. Cooldowns and saturation are hard filters
-// applied before this, so weight never overrides them.
+// account's manual multiplier. Priority, cooldowns and saturation are filters
+// applied before this, so weight only orders accounts inside one priority band.
 func (p *Pool) weight(e *entry, maxCredits int64, now time.Time) float64 {
 	w := 1.0
 	if maxCredits > 0 && e.credits > 0 {
@@ -205,44 +251,15 @@ func (p *Pool) AcquireForSession(model, conversationID string) (*auth.Account, f
 		return e.account, func() { p.release(conversationID, e.account.UID) }, nil
 	}
 
-	var (
-		maxCredits int64
-		cands      []*entry
-	)
-	// Accounts below the floor are skipped, but only while something else can
-	// serve: a floor is a preference, not a way to take the whole pool down.
-	floor := p.opts.CreditFloor
-	for _, e := range p.byUID {
-		if !p.healthyForModel(e, now, model) {
-			continue
-		}
-		if floor > 0 && e.credits < floor {
-			continue
-		}
-		// Anti-thundering-herd: skip accounts picked microseconds ago, unless
-		// that would leave nothing to choose from.
-		if p.opts.MinPickGap > 0 && !e.lastUsed.IsZero() && now.Sub(e.lastUsed) < p.opts.MinPickGap {
-			continue
-		}
+	cands := p.candidatesLocked(model, now)
+	if len(cands) == 0 {
+		return nil, nil, ErrNoAccount
+	}
+	var maxCredits int64
+	for _, e := range cands {
 		if e.credits > maxCredits {
 			maxCredits = e.credits
 		}
-		cands = append(cands, e)
-	}
-	if len(cands) == 0 {
-		// Second pass without the anti-herd filter, so a small pool with a
-		// tight gap still serves.
-		for _, e := range p.byUID {
-			if p.healthyForModel(e, now, model) {
-				if e.credits > maxCredits {
-					maxCredits = e.credits
-				}
-				cands = append(cands, e)
-			}
-		}
-	}
-	if len(cands) == 0 {
-		return nil, nil, ErrNoAccount
 	}
 
 	chosen := p.pickWeighted(cands, maxCredits, now)
@@ -251,6 +268,65 @@ func (p *Pool) AcquireForSession(model, conversationID string) (*auth.Account, f
 	uid := chosen.account.UID
 	p.bindLocked(conversationID, uid, now)
 	return chosen.account, func() { p.release(conversationID, uid) }, nil
+}
+
+// candidatesLocked returns the accounts the next request may use.
+//
+// Priority is a band, not a score. Only the highest band that contains a
+// healthy account is considered, so a cooling, disabled or breaker-open
+// favourite falls through to the next band instead of stalling the pool. That
+// fallback is a property of this pick only: it never interrupts a request that
+// is already running on another account.
+//
+// Inside the band the pre-existing preferences keep their meaning. Accounts
+// below the credit floor and accounts picked within MinPickGap are skipped
+// while another account in the same band can serve; if every account in the
+// band is filtered out, the band is used anyway, because both are preferences
+// and neither may empty the pool. The weighted draw then orders what remains.
+//
+// Caller holds p.mu.
+func (p *Pool) candidatesLocked(model string, now time.Time) []*entry {
+	top := PriorityMin
+	found := false
+	for _, e := range p.byUID {
+		if !p.healthyForModel(e, now, model) {
+			continue
+		}
+		if !found || e.priority > top {
+			top = e.priority
+			found = true
+		}
+	}
+	if !found {
+		return nil
+	}
+
+	band := make([]*entry, 0, len(p.byUID))
+	for _, e := range p.byUID {
+		if e.priority == top && p.healthyForModel(e, now, model) {
+			band = append(band, e)
+		}
+	}
+
+	floor := p.opts.CreditFloor
+	gap := p.opts.MinPickGap
+	cands := make([]*entry, 0, len(band))
+	for _, e := range band {
+		if floor > 0 && e.credits < floor {
+			continue
+		}
+		// Anti-thundering-herd: skip accounts picked microseconds ago.
+		if gap > 0 && !e.lastUsed.IsZero() && now.Sub(e.lastUsed) < gap {
+			continue
+		}
+		cands = append(cands, e)
+	}
+	if len(cands) == 0 {
+		// Second pass without the two preferences, so a small band with a
+		// tight gap or a uniform low balance still serves.
+		cands = band
+	}
+	return cands
 }
 
 // pinnedLocked returns the bound account when the binding is still valid and

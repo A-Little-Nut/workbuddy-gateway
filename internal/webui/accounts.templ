@@ -1,5 +1,7 @@
 package webui
 
+import "strconv"
+
 // AccountsPage is the account view. The table and the alert slot are the two
 // fragments Datastar patches in place; every row action posts to its own route
 // with the CSRF token taken from the hidden #accounts-csrf form, so the
@@ -98,7 +100,7 @@ templ AccountsTable(d page) {
 				<table class="uk-table uk-table-divider uk-table-hover uk-table-middle">
 					<thead>
 						<tr>
-							<th>账号</th><th>区服</th><th class="uk-text-right">积分</th><th>状态</th>
+							<th>账号</th><th>区服</th><th class="uk-text-right">积分</th><th class="uk-text-right">优先级</th><th>状态</th>
 							<th>冷却</th><th class="uk-text-right">成功 / 失败</th><th class="uk-text-right">操作</th>
 						</tr>
 					</thead>
@@ -117,6 +119,17 @@ templ AccountsTable(d page) {
 								</td>
 								<td><span class="uk-badge uk-badge-secondary">{ realmLabel(st.Realm) }</span></td>
 								<td class="uk-text-right num">{ formatCredits(st.Credits) }</td>
+								<td>
+									<form method="post" action={ "/ui/accounts/" + st.UID + "/priority" } data-on-submit={ "@post('/ui/accounts/" + st.UID + "/priority', {contentType: 'form'})" }>
+										<input type="hidden" name="csrf" value={ d.CSRF }/>
+										<div class="row-actions">
+											<input class="uk-input uk-form-small w-20" type="number" name="priority" value={ strconv.Itoa(st.Priority) } min="0" max="100" step="1" aria-label="优先级" required/>
+											<button type="submit" class="uk-btn uk-btn-default uk-btn-xs uk-btn-icon" uk-tooltip="title: 保存优先级; pos: top" aria-label="保存优先级">
+												<uk-icon icon="check" width="15" height="15" stroke-width="1.8"></uk-icon>
+											</button>
+										</div>
+									</form>
+								</td>
 								<td>
 									if st.Disabled || st.ManualDisabled {
 										<span class="uk-badge uk-badge-destructive" if st.Reason != "" {

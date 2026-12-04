@@ -13,6 +13,7 @@ type stateFile struct {
 
 type stateEntry struct {
 	Credits       int64  `json:"credits"`
+	Priority      int    `json:"priority,omitempty"`
 	LastUsed      int64  `json:"last_used,omitempty"`
 	CoolingUntil  int64  `json:"cooling_until,omitempty"`
 	BreakerUntil  int64  `json:"breaker_until,omitempty"`
@@ -47,6 +48,7 @@ func (p *Pool) LoadState(path string) error {
 			continue
 		}
 		e.credits = se.Credits
+		e.priority = se.Priority
 		e.lastUsed = fromUnix(se.LastUsed)
 		e.coolingUntil = fromUnix(se.CoolingUntil)
 		e.breakerUntil = fromUnix(se.BreakerUntil)
@@ -67,6 +69,7 @@ func (p *Pool) SaveState(path string) error {
 	for uid, e := range p.byUID {
 		st.Accounts[uid] = stateEntry{
 			Credits:       e.credits,
+			Priority:      e.priority,
 			LastUsed:      toUnix(e.lastUsed),
 			CoolingUntil:  toUnix(e.coolingUntil),
 			BreakerUntil:  toUnix(e.breakerUntil),

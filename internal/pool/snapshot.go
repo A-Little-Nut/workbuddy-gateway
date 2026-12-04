@@ -12,6 +12,7 @@ type Status struct {
 	Nickname       string        `json:"nickname"`
 	Realm          string        `json:"realm"`
 	Credits        int64         `json:"credits"`
+	Priority       int           `json:"priority"`
 	Cooling        bool          `json:"cooling"`
 	CoolRemaining  time.Duration `json:"cool_remaining"`
 	Reason         string        `json:"reason,omitempty"`
@@ -52,6 +53,7 @@ func (p *Pool) Snapshot() []Status {
 			Nickname:       e.account.NicknameValue(),
 			Realm:          e.account.Realm(),
 			Credits:        e.credits,
+			Priority:       e.priority,
 			Disabled:       e.disabled,
 			ManualDisabled: e.manualDisabled,
 			InFlight:       e.inFlight,

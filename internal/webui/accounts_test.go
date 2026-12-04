@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -243,6 +245,31 @@ func TestAccountsTableShowsDisabledAndRelogin(t *testing.T) {
 	}
 }
 
+// The table shows the stored priority and offers an editable, native number
+// control that posts to its own account route.
+func TestAccountsTableShowsPriorityControl(t *testing.T) {
+	s, p := newServer(t, &auth.Account{UID: "acc-1", Nickname: "Primary"})
+	if err := p.SetPriority("acc-1", 7); err != nil {
+		t.Fatal(err)
+	}
+	cookie := login(t, s)
+	body := decodeHTML(get(t, s, "/ui/accounts", cookie).Body.String())
+	for _, want := range []string{
+		">优先级<",
+		`name="priority"`,
+		`value="7"`,
+		`min="0" max="100"`,
+		`action="/ui/accounts/acc-1/priority"`,
+		`data-on-submit="@post('/ui/accounts/acc-1/priority', {contentType: 'form'})"`,
+		`aria-label="保存优先级"`,
+		`class="uk-input uk-form-small w-20"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("accounts page missing %q", want)
+		}
+	}
+}
+
 func TestAccountsEmptyState(t *testing.T) {
 	s := newAccountsServer(t, newPool(time.Now), nil, t.TempDir())
 	cookie := login(t, s)
@@ -320,6 +347,103 @@ func TestDisableActionPatchesTable(t *testing.T) {
 	st, ok := s.accountStatus("acc-1")
 	if !ok || !p.Snapshot()[0].ManualDisabled {
 		t.Fatalf("account was not disabled: %+v", st)
+	}
+}
+
+func TestPriorityActionPatchesTable(t *testing.T) {
+	s, p := newServer(t)
+	cookie := login(t, s)
+	sess, _ := s.parseSession(cookie.Value)
+
+	rec := postDatastar(t, s, cookie, "/ui/accounts/acc-1/priority",
+		url.Values{"csrf": {sess.csrf}, "priority": {"9"}})
+	events := assertSSEResponse(t, rec)
+
+	table := patchFor(t, events, "#accounts-table")
+	if table.fields["mergeMode"] != "outer" {
+		t.Fatalf("merge mode = %q, want outer", table.fields["mergeMode"])
+	}
+	if !strings.Contains(table.fields["fragments"], `value="9"`) {
+		t.Fatalf("table fragment does not show the new priority: %s", table.fields["fragments"])
+	}
+	if got := p.Priority("acc-1"); got != 9 {
+		t.Fatalf("pool priority = %d, want 9", got)
+	}
+	alert := patchFor(t, events, "#accounts-alert")
+	if strings.Contains(alert.fields["fragments"], "uk-alert") {
+		t.Fatalf("success left an alert behind: %s", alert.fields["fragments"])
+	}
+}
+
+// Datastar submits FormData, not a urlencoded body; the priority field has to
+// survive that path as well as the CSRF token does.
+func TestPriorityActionAcceptsMultipart(t *testing.T) {
+	s, p := newServer(t)
+	cookie := login(t, s)
+	sess, _ := s.parseSession(cookie.Value)
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("csrf", sess.csrf)
+	_ = mw.WriteField("priority", "12")
+	_ = mw.Close()
+	req := httptest.NewRequest(http.MethodPost, "/ui/accounts/acc-1/priority", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set(datastarRequestHeader, "true")
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, req)
+
+	assertSSEResponse(t, rec)
+	if got := p.Priority("acc-1"); got != 12 {
+		t.Fatalf("multipart priority = %d, want 12", got)
+	}
+}
+
+func TestPriorityActionRejectsOutOfRange(t *testing.T) {
+	s, p := newServer(t)
+	cookie := login(t, s)
+	sess, _ := s.parseSession(cookie.Value)
+
+	for _, raw := range []string{"-1", "101", "abc"} {
+		rec := postDatastar(t, s, cookie, "/ui/accounts/acc-1/priority",
+			url.Values{"csrf": {sess.csrf}, "priority": {raw}})
+		events := assertSSEResponse(t, rec)
+		alert := patchFor(t, events, "#accounts-alert").fields["fragments"]
+		if !strings.Contains(alert, "优先级必须是 0–100 之间的整数。") {
+			t.Fatalf("priority %q: alert missing the range message: %s", raw, alert)
+		}
+		if got := p.Priority("acc-1"); got != 0 {
+			t.Fatalf("priority %q was stored as %d", raw, got)
+		}
+	}
+
+	// A rejected value must not reach the state file either. SaveState is the
+	// same call the server's periodic writer makes.
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := p.SaveState(path); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"priority"`) {
+		t.Fatalf("rejected priority was persisted: %s", raw)
+	}
+}
+
+func TestPriorityActionNeedsCSRF(t *testing.T) {
+	s, p := newServer(t)
+	cookie := login(t, s)
+
+	rec := postDatastar(t, s, cookie, "/ui/accounts/acc-1/priority",
+		url.Values{"priority": {"9"}})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("missing csrf status = %d, want 403", rec.Code)
+	}
+	if got := p.Priority("acc-1"); got != 0 {
+		t.Fatalf("priority changed without a csrf token: %d", got)
 	}
 }
 
@@ -409,6 +533,7 @@ func TestUnknownAccountIs404(t *testing.T) {
 		"/ui/accounts/nope/disable",
 		"/ui/accounts/nope/enable",
 		"/ui/accounts/nope/cooldown/clear",
+		"/ui/accounts/nope/priority",
 		"/ui/accounts/nope/credits",
 	} {
 		rec := postDatastar(t, s, cookie, path, url.Values{"csrf": {sess.csrf}})
