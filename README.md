@@ -1,49 +1,118 @@
-# workbuddy-gateway
+# WorkBuddy 网关
 
-A lean, self-hosted gateway that turns CodeBuddy accounts into an
-OpenAI-compatible endpoint, with the admin UI built in rather than shipped as a
-second project.
+把 CodeBuddy 账号变成 OpenAI 兼容接口的自托管网关，自带管理界面，不需要再装第二个面板。
 
-- `POST /v1/chat/completions` — streaming and non-streaming, for use as an
-  upstream of new-api or any OpenAI client
-- `GET /v1/models` — the model list the gateway will accept
-- `GET /healthz` — liveness, 503 when no account can serve
-- `/ui` — accounts, credits, cooldowns and sign-in, served by the same binary
+- 兼容 OpenAI 客户端：`/v1/chat/completions`（流式与非流式）、`/v1/models`
+- 多账号轮换：自动切换可用账号，处理冷却与失效
+- 内置管理界面：账号、模型、积分、任务、设置
+- 每日签到、活跃上报、令牌保活，都能在界面里看执行记录
+- 积分按余额采样推算，能看到每天的收入与支出
 
-Status: **0.2.0**. Chat completions, the model catalogue, the account pool, the
-web UI and the JavaScript task runtime are in place. See
-[docs/SPEC.md](docs/SPEC.md) for the milestone list and known gaps.
-
-## Quick start
+## 快速开始
 
 ```bash
-cp config.example.json config.json   # set api_key, ui.password_hash
-bin/wb2api hash-password             # prints a hash to paste into config.json
+cp config.example.json config.json
+```
+
+编辑 `config.json`：
+
+- `api_key`：调用 `/v1` 接口时要带的密钥，自己设一个随机串
+- `ui.password_hash`：管理界面的登录密码哈希，用下面的命令生成
+
+```bash
+bin/wb2api hash-password    # 输入密码，把输出的哈希粘进 config.json
+```
+
+启动：
+
+```bash
 bin/wb2api
 ```
 
-## Layout
+默认监听 `127.0.0.1:7863`，管理界面在 <http://127.0.0.1:7863/ui/>。
 
-| Path | Contents |
+## 添加账号
+
+打开管理界面 → 账号 → 添加账号 → 选择区服（国服 `codebuddy.cn` / 国际服 `workbuddy.ai`）。
+
+页面会显示二维码和授权链接。用手机扫码，或者在浏览器里打开链接完成登录；确认之后账号会自动出现在列表里，不需要手动点"完成"。
+
+账号凭据保存在 `auths/` 目录，只在本机。删掉对应的文件就等于移除账号。
+
+## 接入客户端
+
+网关对客户端来说就是一个 OpenAI 兼容服务：
+
+```bash
+curl http://127.0.0.1:7863/v1/chat/completions \
+  -H "Authorization: Bearer <你的 api_key>" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "deepseek-v4.1-flash", "messages": [{"role": "user", "content": "你好"}]}'
+```
+
+`GET /v1/models` 会列出当前可用的模型。作为 new-api、LobeChat、Open WebUI 之类的上游时，填 Base URL `http://<地址>:7863/v1` 和上面的 `api_key` 即可。
+
+`GET /healthz` 返回 200 表示还有账号能服务，503 表示当前没有可用账号。
+
+## 界面里能做什么
+
+| 页面 | 用途 |
 |---|---|
-| `cmd/wb2api` | entrypoint, subcommands, wiring |
-| `internal/config` | config schema, defaults, password hashing |
-| `internal/auth` | account credentials, load/save from `auths/` |
-| `internal/pool` | selection, cooldowns, manual disable, persistence |
-| `internal/upstream` | CodeBuddy protocol (phase 1) |
-| `internal/httpapi` | the `/v1` data plane |
-| `internal/webui` | server-rendered admin UI, templ + Datastar, vendored Franken UI assets |
-| `internal/taskjs` | goja runtime that executes the task scripts in `tasks/` |
-| `tasks/` | JavaScript task scripts (check-in, keep-alive, …) |
+| 总览 | 账号数、可用数、冷却、今日收支 |
+| 账号 | 添加/禁用/移除账号，看余额与冷却，批量签到 |
+| 模型 | 每个模型在哪些账号上可用，上下文长度、输出上限、思考档位、倍率 |
+| 任务 | 签到、活跃上报、令牌保活，各自的计划时间与执行记录 |
+| 积分 | 按账号或全部账号看余额变化与收支流水 |
+| 设置 | 监听地址、上游参数、账号池策略、任务时间等，保存后写回配置文件 |
 
-## Task scripts
+设置修改会写入 `config.json`，**重启后生效**——账号池、上游连接和限流器都在启动时初始化。
 
-Task scripts are JavaScript executed in-process by [goja](https://github.com/dop251/goja),
-a pure-Go ECMAScript engine — no Python, no Node, no external runtime. A script
-exports `run(ctx)`. Besides `http`, `log` and `sleep`, the scheduler binds
-`checkin()`, `refresh()` and `credits()` for the account being processed, so
-tokens never reach the script.
+## 配置文件
 
-## License
+完整配置项见 [config.example.json](config.example.json)。常用的几项：
 
-MIT for this codebase. Account credentials are yours; nothing is collected.
+- `listen`：监听地址
+- `api_key`：`/v1` 接口密钥
+- `ui.enabled` / `ui.password_hash`：管理界面开关与登录密码
+- `tasks.hours`：签到、活跃上报、保活分别在几点执行
+- `pool.*`：账号选择与冷却策略
+
+## 部署
+
+单二进制，无外部依赖，不需要数据库。数据只有三样，都在本地：
+
+- `config.json`：配置
+- `auths/`：账号凭据
+- 状态目录：账号状态、积分采样、执行记录
+
+容器部署：
+
+```bash
+podman build -t workbuddy-gateway .
+podman run -d --name workbuddy-gateway \
+  -p 7863:7863 \
+  -v $PWD/config.json:/app/config.json:ro \
+  -v $PWD/auths:/app/auths \
+  -v $PWD/data:/app/data \
+  workbuddy-gateway
+```
+
+用 Quadlet 常驻时把上面的参数写成 `.container` 单元即可。
+
+## 常见问题
+
+**界面打不开或一直跳登录页**
+先看进程日志有没有启动错误；确认 `ui.enabled` 是 `true`，密码是用 `hash-password` 生成后填进 `ui.password_hash` 的。
+
+**`/healthz` 返回 503**
+说明当前没有可用账号。进界面看账号状态，可能是凭据过期需要重新登录，或者账号被手动禁用了。
+
+**积分显示的和官网不一致**
+网关没有上游的账单明细接口，积分是按余额定时采样推算的，页面里也标注了这一点。刚添加账号时余额可能还是 0，等下一次采样或手动刷新。
+
+**签到没执行**
+确认 `tasks.enabled` 是 `true`，且 `tasks.hours` 里填了执行时间；任务页能看到每次执行的时间、账号、耗时和结果。
+
+## 许可
+
+代码 MIT 许可。账号凭据只存在你自己的机器上，不上传任何地方。
