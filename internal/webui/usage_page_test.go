@@ -324,3 +324,22 @@ func TestCreditsUsageCreditsOnlyCountsObserved(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 }
+
+// TestCreditsUsageCardSitsAboveTheLedger pins the page order: the measured table
+// (upstream-declared usage) comes above the sampled ledger, and both stay below
+// the KPI strip.
+func TestCreditsUsageCardSitsAboveTheLedger(t *testing.T) {
+	s, _, _ := usageFixture(t)
+	cookie := login(t, s)
+	body := get(t, s, "/ui/credits", cookie).Body.String()
+
+	kpi := strings.Index(body, `class="kpi-grid`)
+	usage := strings.Index(body, `id="credits-usage"`)
+	ledger := strings.Index(body, `id="credits-ledger"`)
+	if kpi < 0 || usage < 0 || ledger < 0 {
+		t.Fatalf("missing block: kpi=%d usage=%d ledger=%d", kpi, usage, ledger)
+	}
+	if !(kpi < usage && usage < ledger) {
+		t.Fatalf("order is kpi=%d usage=%d ledger=%d, want kpi < usage < ledger", kpi, usage, ledger)
+	}
+}
