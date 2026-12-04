@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"math"
 	"sort"
 	"time"
 )
@@ -20,6 +21,13 @@ type Status struct {
 	Success        int64         `json:"success"`
 	Errors         int64         `json:"errors"`
 	ExpiresAt      int64         `json:"expires_at"`
+	// BurnPerDay and DaysLeft project when the balance runs out. The upstream
+	// publishes no expiry date, so this is measured from the observed drain.
+	BurnPerDay float64 `json:"burn_per_day,omitempty"`
+	DaysLeft   float64 `json:"days_left,omitempty"`
+	// Expiring marks an account whose projection falls inside the warning
+	// horizon configured as pool.expiry_warn_days.
+	Expiring bool `json:"expiring,omitempty"`
 }
 
 // Counts summarises the pool for /healthz and the UI header.
@@ -54,6 +62,14 @@ func (p *Pool) Snapshot() []Status {
 		until := e.coolingUntil
 		if e.breakerUntil.After(until) {
 			until = e.breakerUntil
+		}
+		burn, days := trendOf(e.samples)
+		if burn > 0 && days > 0 {
+			st.BurnPerDay = math.Round(burn*10) / 10
+			st.DaysLeft = math.Round(days*10) / 10
+			if warn := p.opts.ExpiryWarnDays; warn > 0 && days <= float64(warn) {
+				st.Expiring = true
+			}
 		}
 		if now.Before(until) {
 			st.Cooling = true

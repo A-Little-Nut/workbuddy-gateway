@@ -1,6 +1,7 @@
 package upstream
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -212,27 +213,34 @@ func (c *Client) doRaw(req *http.Request) ([]byte, error) {
 	return raw, nil
 }
 
-// fetchEnterpriseModels reads the console catalogue and keeps only what the
-// "cli" agent exposes.
+// fetchEnterpriseModels is the strict catalogue form used by FetchModels: an
+// account whose catalogue exposes nothing is an error there, because the caller
+// asked for a list. The matrix uses enterpriseModelsCtx, where empty is data.
 func (c *Client) fetchEnterpriseModels(a *auth.Account) ([]ModelInfo, error) {
-	url := c.chatBase(a) + c.modelsPath(a)
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	out, err := c.enterpriseModelsCtx(context.Background(), a)
+	if err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("models api returned empty list")
+	}
+	return out, nil
+}
+
+// enterpriseModelsCtx reads the console catalogue and keeps only what the "cli"
+// agent exposes. It reuses doRaw, so status handling and the body cap stay in
+// one place. An empty result is not an error here: callers decide what a
+// catalogue without models means.
+func (c *Client) enterpriseModelsCtx(ctx context.Context, a *auth.Account) ([]ModelInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.chatBase(a)+c.modelsPath(a), nil)
 	if err != nil {
 		return nil, err
 	}
 	c.CommonHeaders(req, a)
 	req.Header.Set("Authorization", "Bearer "+a.AccessTokenValue())
-	resp, err := c.HTTP.Do(req)
+	raw, err := c.doRaw(req)
 	if err != nil {
 		return nil, err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, fmt.Errorf("read body: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("models api status %d: %s", resp.StatusCode, logfmt.Truncate(string(raw), 120))
 	}
 	var env struct {
 		Code int `json:"code"`
@@ -258,7 +266,7 @@ func (c *Client) fetchEnterpriseModels(a *auth.Account) ([]ModelInfo, error) {
 		}
 	}
 	if len(cliIDs) == 0 {
-		return nil, fmt.Errorf("no cli agent models found")
+		return nil, nil
 	}
 	byID := make(map[string]dynModelEntry, len(env.Data.Models))
 	for _, m := range env.Data.Models {
@@ -274,9 +282,6 @@ func (c *Client) fetchEnterpriseModels(a *auth.Account) ([]ModelInfo, error) {
 			continue
 		}
 		out = append(out, m.info())
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("models api returned empty list")
 	}
 	return out, nil
 }

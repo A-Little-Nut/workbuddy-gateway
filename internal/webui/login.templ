@@ -1,0 +1,28 @@
+package webui
+
+// LoginPage is the sign-in page: the shell with the sidebar and the topbar
+// hidden (body[data-view="login"]) and a single password card in <main>.
+templ LoginPage(d page) {
+	@Shell(d.shellData(), loginContent(d))
+}
+
+// loginContent is the page body inside the shell's <main>.
+templ loginContent(d page) {
+	<section class="page active" data-page="login">
+		<div class="login-wrap">
+			<div class="uk-card uk-card-default uk-card-body login-card">
+				<div class="login-brand"><span class="brand-mark">WB</span><span>WorkBuddy 网关</span></div>
+				if d.Error != "" {
+					<div class="uk-alert uk-alert-destructive mb-4"><div class="uk-alert-title">{ d.Error }</div></div>
+				}
+				<form method="post" action="/ui/login">
+					<div class="field">
+						<label class="field-label" for="pwd">管理员密码</label>
+						<input id="pwd" class="uk-input" type="password" name="password" placeholder="请输入密码" autocomplete="current-password" autofocus required/>
+					</div>
+					<button class="uk-btn uk-btn-primary mt-4 w-full" type="submit">登录</button>
+				</form>
+			</div>
+		</div>
+	</section>
+}

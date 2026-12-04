@@ -7,6 +7,14 @@
     "deepseek-v3.1",
     "glm-5.2"
   ],
+  "rate_limit": {
+    "enabled": false,
+    "per_minute": 600
+  },
+  "prompt": {
+    "mode": "off",
+    "text": ""
+  },
   "upstream": {
     "timeout": "120s",
     "header_timeout": "120s",
@@ -24,7 +32,11 @@
     "breaker_threshold": 3,
     "breaker_cooldown": "30m",
     "idle_weight_per_hour": 0.5,
-    "idle_weight_max": 5
+    "idle_weight_max": 5,
+    "session_affinity": true,
+    "affinity_ttl": "30m",
+    "credit_floor": 0,
+    "expiry_warn_days": 7
   },
   "ui": {
     "enabled": true,
@@ -35,9 +47,16 @@
     "enabled": true,
     "dir": "tasks",
     "hours": {
-      "checkin": [9, 21],
-      "activity": [10],
-      "keepalive": [22]
+      "checkin": [
+        9,
+        21
+      ],
+      "activity": [
+        10
+      ],
+      "keepalive": [
+        22
+      ]
     }
   }
 }

@@ -1,0 +1,434 @@
+package webui
+
+// ShellData is every value the document shell needs: the title, the view the
+// sidebar highlights, the stored theme, the CSRF token and the build version.
+type ShellData struct {
+	Title   string
+	View    string
+	Dark    bool
+	CSRF    string
+	Version string
+}
+
+// BodyView maps the view name onto the body attribute the stylesheet keys off.
+func (d ShellData) BodyView() string {
+	if d.View == "login" {
+		return "login"
+	}
+	return "app"
+}
+
+// Shell renders the document: sidebar, topbar, the main slot for the page and
+// the toast host. Every page — the six views, the login page and the two
+// fallback pages — renders through it, so the class names and the client
+// helpers here are the single source of the admin look.
+templ Shell(d ShellData, body templ.Component) {
+	<!doctype html>
+	<html
+		lang="zh-CN"
+		if d.Dark {
+			class="dark"
+		}
+	>
+	<head>
+		<meta charset="utf-8"/>
+		<meta name="viewport" content="width=device-width, initial-scale=1"/>
+		<title>{ d.Title } · WorkBuddy 网关</title>
+		<link rel="stylesheet" href="/ui/assets/franken/core.min.css"/>
+		<link rel="stylesheet" href="/ui/assets/franken/utilities.min.css"/>
+		<script src="/ui/assets/franken/core.iife.js" defer></script>
+		<script src="/ui/assets/franken/icon.iife.js" defer></script>
+		<!-- Datastar ships as an ES module (it has a trailing `export`), so it must be
+		     loaded as one. The browser defers modules, so no extra defer is needed. -->
+		<script type="module" src="/ui/static/datastar.js"></script>
+		<script>
+			/* Follow the system preference until the operator makes a choice. A stored
+			   choice is already on <html> from the server, so this must not override it. */
+			(function () {
+			  if (document.cookie.indexOf("wb2api_theme=") !== -1) return;
+			  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+			    document.documentElement.classList.add("dark");
+			  }
+			})();
+		</script>
+		<style>
+/* ───────────────────────── 主题令牌（浅色 / 深色） ───────────────────────── */
+:root{
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.2 1.4 6 6.2l4.8-4.8' fill='none' stroke='%2371717a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  /* 官方 zinc light：主色为近黑，整体无彩度 */
+  --background:0 0% 100%; --foreground:240 10% 3.9%;
+  --card:0 0% 100%; --card-foreground:240 10% 3.9%;
+  --muted:240 4.8% 95.9%; --muted-foreground:240 3.8% 46.1%;
+  --border:240 5.9% 90%; --input:240 5.9% 90%;
+  --primary:240 5.9% 10%; --primary-foreground:0 0% 98%;
+  --secondary:240 4.8% 95.9%; --secondary-foreground:240 5.9% 10%;
+  --accent:240 4.8% 95.9%; --accent-foreground:240 5.9% 10%;
+  --destructive:0 84.2% 60.2%; --destructive-foreground:0 0% 98%;
+  --ring:240 5.9% 10%;
+  --ok:142 60% 32%; --warn:32 90% 32%; --err:0 72% 45%;
+  --ok-tint:142 60% 95%; --warn-tint:38 92% 95%; --err-tint:0 72% 96%;
+  --sidebar-w:15rem; --radius:14px; --radius-sm:10px;
+  --fs:14.5px;
+  --font:ui-sans-serif,system-ui,-apple-system,"Segoe UI","Noto Sans SC",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;
+}
+html.dark{
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.2 1.4 6 6.2l4.8-4.8' fill='none' stroke='%23a1a1aa' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  /* 官方 zinc dark：无彩度，--primary 为近白 */
+  --background:240 10% 3.9%; --foreground:0 0% 98%;
+  --card:240 10% 5.5%; --card-foreground:0 0% 98%;
+  --muted:240 3.7% 15.9%; --muted-foreground:240 5% 64.9%;
+  --border:240 3.7% 15.9%; --input:240 3.7% 15.9%;
+  --primary:0 0% 98%; --primary-foreground:240 5.9% 10%;
+  --secondary:240 3.7% 15.9%; --secondary-foreground:0 0% 98%;
+  --accent:240 3.7% 15.9%; --accent-foreground:0 0% 98%;
+  --destructive:0 62.8% 30.6%; --destructive-foreground:0 0% 98%;
+  --ok:142 40% 60%; --warn:38 70% 60%; --err:0 65% 62%;
+  --ok-tint:142 30% 16%; --warn-tint:38 45% 16%; --err-tint:0 40% 18%;
+}
+
+/* ───────────────────────── 基础 ───────────────────────── */
+*{box-sizing:border-box}
+html{height:100%}
+body{
+  margin:0;height:100dvh;overflow:hidden;
+  background:hsl(var(--background));color:hsl(var(--foreground));
+  font-family:var(--font);font-size:var(--fs);line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3,p,ul,ol,figure{margin:0}
+ul,ol{padding:0}
+a{color:inherit;text-decoration:none}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:var(--mono);font-size:.8rem;font-variant-numeric:tabular-nums}
+.t-ok{color:hsl(var(--ok))} .t-warn{color:hsl(var(--warn))} .t-err{color:hsl(var(--err))}
+.t-dim{color:hsl(var(--muted-foreground))}
+.nowrap{white-space:nowrap}
+
+/* ───────────────────────── 应用骨架 ───────────────────────── */
+.shell{display:grid;grid-template-columns:var(--sidebar-w) minmax(0,1fr);height:100dvh}
+body[data-view="login"] .shell{grid-template-columns:minmax(0,1fr)}
+body[data-view="login"] .sidebar,
+body[data-view="login"] .topbar{display:none}
+
+.sidebar{
+  display:flex;flex-direction:column;min-height:0;height:100dvh;
+  background:hsl(var(--card));border-right:1px solid hsl(var(--border));
+}
+.brand{
+  display:flex;align-items:center;gap:.6rem;flex:none;
+  height:3.5rem;padding:0 1rem;
+  border-bottom:1px solid hsl(var(--border));
+  font-weight:600;letter-spacing:-.01em;
+}
+.brand-mark{
+  flex:none;display:grid;place-items:center;width:1.75rem;height:1.75rem;
+  border-radius:8px;background:hsl(var(--primary));color:hsl(var(--primary-foreground));
+  font-size:.8rem;font-weight:700;
+}
+.nav{flex:1;min-height:0;overflow-y:auto;padding:.75rem .6rem;list-style:none}
+.nav li+li{margin-top:2px}
+.nav a{
+  display:flex;align-items:center;gap:.6rem;
+  padding:.5rem .65rem;border-radius:var(--radius-sm);
+  font-size:.9rem;color:hsl(var(--muted-foreground));
+}
+.nav a:hover{background:hsl(var(--accent));color:hsl(var(--accent-foreground))}
+.nav li.uk-active>a{
+  background:hsl(var(--primary));color:hsl(var(--primary-foreground));font-weight:600;
+}
+.nav-ico{flex:none;width:1rem;height:1rem;opacity:.9}
+.sidebar-foot{
+  flex:none;padding:.75rem 1rem;border-top:1px solid hsl(var(--border));
+  font-size:.75rem;color:hsl(var(--muted-foreground));
+}
+
+.content{display:flex;flex-direction:column;min-width:0;min-height:0;height:100dvh}
+.topbar{
+  flex:none;display:flex;align-items:center;gap:.5rem;
+  height:3.5rem;padding:0 1.25rem;
+  background:hsl(var(--card));border-bottom:1px solid hsl(var(--border));
+}
+.topbar form{display:flex;margin:0}
+.crumb{flex:1;min-width:0;display:flex;align-items:center;gap:.4rem;font-size:.85rem;color:hsl(var(--muted-foreground))}
+.crumb b{color:hsl(var(--foreground));font-weight:600}
+.nav-toggle{display:none}
+.avatar-chip{
+  flex:none;display:grid;place-items:center;width:2rem;height:2rem;
+  border-radius:999px;background:hsl(var(--muted));color:hsl(var(--muted-foreground));
+  font-size:.7rem;font-weight:700;border:1px solid hsl(var(--border));
+}
+main{flex:1;min-height:0;overflow-y:auto;padding:1.5rem 1.75rem 2.5rem}
+.page{display:none}
+.page.active{display:flex;flex-direction:column;min-height:100%}
+.page.active>.fill{flex:1 1 auto}
+.page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:.75rem 1rem;margin-bottom:1.25rem}
+.page-head h1{font-size:1.4rem;font-weight:650;letter-spacing:-.015em;line-height:1.2}
+.page-head p{margin-top:.3rem;font-size:.85rem;color:hsl(var(--muted-foreground))}
+.page-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+
+/* ───────────────────────── 卡片 / KPI ───────────────────────── */
+.uk-card{border-radius:var(--radius);box-shadow:none}
+.uk-card-body{padding:1.25rem}
+.card-title{font-size:.95rem;font-weight:600;line-height:1.3}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.85rem}
+.kpi-grid{display:grid;gap:1rem;grid-template-columns:repeat(4,minmax(0,1fr))}
+.kpi-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.kpi-label{display:flex;align-items:center;gap:.4rem;font-size:.8rem;color:hsl(var(--muted-foreground))}
+.kpi-value{margin-top:.35rem;font-size:1.75rem;font-weight:650;line-height:1.15;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kpi-sub{margin-top:.35rem;font-size:.78rem;color:hsl(var(--muted-foreground))}
+.stack{display:flex;flex-direction:column;gap:1rem}
+.section-gap{margin-top:1rem}
+
+/* ───────────────────────── 表格 ───────────────────────── */
+.uk-table{--uk-table-cell-padding:.7rem .75rem}
+.uk-table th{
+  font-size:.78rem;font-weight:600;letter-spacing:.01em;
+  color:hsl(var(--muted-foreground));white-space:nowrap;
+}
+.uk-table td{vertical-align:middle}
+.uk-table tbody tr:last-child{border-bottom:0}
+.cell-main{font-weight:500;line-height:1.35}
+.cell-sub{font-size:.75rem;line-height:1.35;color:hsl(var(--muted-foreground))}
+.row-actions{display:flex;align-items:center;justify-content:flex-end;gap:.35rem}
+
+/* ───────────────────────── 徽标 / 标签 ───────────────────────── */
+.uk-label{border-radius:999px;box-shadow:none;font-weight:600;white-space:nowrap}
+.tag{display:inline-flex;align-items:center;gap:.35rem;padding:.15rem .55rem;border-radius:999px;font-size:.75rem;font-weight:600;line-height:1.5;white-space:nowrap;border:1px solid transparent}
+.tag-ok{background:hsl(var(--ok-tint));color:hsl(var(--ok));border-color:hsl(var(--ok) / .28)}
+.tag-warn{background:hsl(var(--warn-tint));color:hsl(var(--warn));border-color:hsl(var(--warn) / .28)}
+.tag-err{background:hsl(var(--err-tint));color:hsl(var(--err));border-color:hsl(var(--err) / .28)}
+.tag-neutral{background:hsl(var(--muted));color:hsl(var(--muted-foreground));border-color:hsl(var(--border))}
+.tag-dot{width:.4rem;height:.4rem;border-radius:999px;background:currentColor;flex:none}
+.chips{display:flex;flex-wrap:wrap;gap:.35rem}
+.chip{
+  display:inline-flex;align-items:center;padding:.15rem .5rem;border-radius:6px;
+  font-family:var(--mono);font-size:.75rem;
+  background:hsl(var(--muted));color:hsl(var(--foreground));border:1px solid hsl(var(--border));
+}
+
+/* ───────────────────────── 表单 ───────────────────────── */
+.uk-input,.uk-select,.uk-textarea{background-color:hsl(var(--card))}
+/* 单选下拉：统一隐藏原生箭头，用主题色自绘单箭头，深浅色都清晰 */
+.uk-select:not([multiple]):not([size]){
+  --select-arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.2 1.4 6 6.2l4.8-4.8' fill='none' stroke='%2371717a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  appearance:none;-webkit-appearance:none;-moz-appearance:none;
+  background-image:var(--select-arrow);
+  background-repeat:no-repeat;
+  background-position:right .65rem center;
+  padding-right:1.9rem;
+}
+html.dark .uk-select:not([multiple]):not([size]){
+  --select-arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.2 1.4 6 6.2l4.8-4.8' fill='none' stroke='%23a1a1aa' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.field{display:flex;flex-direction:column;gap:.3rem}
+.field-label{font-size:.8rem;font-weight:500;color:hsl(var(--foreground))}
+/* 图标按钮 + hover 提示 */
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:1.9rem;height:1.9rem;
+  border-radius:.55rem;border:1px solid hsl(var(--border));background:hsl(var(--card));
+  color:hsl(var(--muted-foreground));cursor:pointer;position:relative;transition:color .12s,border-color .12s,background .12s}
+.icon-btn:hover{color:hsl(var(--foreground));border-color:hsl(var(--ring));background:hsl(var(--accent))}
+.icon-btn[data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 7px);right:0;
+  white-space:nowrap;background:hsl(var(--foreground));color:hsl(var(--background));padding:.28rem .5rem;
+  border-radius:.4rem;font-size:.72rem;line-height:1.3;z-index:70;box-shadow:0 6px 18px hsl(var(--foreground)/.22);pointer-events:none}
+.icon-btn[data-tip]:hover::before{content:"";position:absolute;bottom:calc(100% + 2px);right:.6rem;border:5px solid transparent;
+  border-top-color:hsl(var(--foreground));z-index:70;pointer-events:none}
+
+/* ───────────────────────── 弹层 / 提示 / 空态 / 登录 ───────────────────────── */
+/* Native <dialog> shell shared by the model-availability dialog. The accounts
+   dialog predates it and keeps its own .acct-dialog rules. */
+.ui-dialog{border:0;padding:0;margin:0;background:transparent;color:inherit;width:100%;height:100%;max-width:none;max-height:none;position:fixed;inset:0}
+.ui-dialog::backdrop{background:hsl(222 47% 11% / .55)}
+.ui-dialog .dlg{display:flex;align-items:center;justify-content:center;min-height:100%;padding:1rem}
+.ui-dialog .uk-modal-dialog{width:30rem;max-width:100%;padding:0;margin:0;opacity:1;transform:none;border-radius:var(--radius);border:1px solid hsl(var(--border));background:hsl(var(--card));box-shadow:0 20px 50px hsl(222 47% 11% / .28)}
+.ui-dialog .uk-modal-header{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.25rem .9rem;border-bottom:1px solid hsl(var(--border))}
+.ui-dialog .uk-modal-title{font-size:1rem;font-weight:600}
+.ui-dialog .uk-modal-body{padding:1.1rem 1.25rem 1.35rem}
+/* 表格底部统计条：模型页与积分页共用，账号页沿用页面内的 .acct-foot-line */
+.card-foot-line{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.85rem 1.25rem;border-top:1px solid hsl(var(--border));font-size:.78rem;color:hsl(var(--muted-foreground))}
+.card-foot-line b{color:hsl(var(--foreground));font-weight:600}
+.toast-host{position:fixed;left:50%;bottom:1.5rem;transform:translateX(-50%);z-index:90;
+  display:flex;flex-direction:column;gap:.5rem;align-items:center;pointer-events:none}
+.empty{display:flex;flex-direction:column;align-items:center;gap:.6rem;padding:3.25rem 1rem;text-align:center}
+.placeholder{display:flex;flex-direction:column;align-items:center;gap:.6rem;padding:3rem 1rem;text-align:center}
+.empty-icon{
+  display:grid;place-items:center;width:3rem;height:3rem;border-radius:999px;
+  background:hsl(var(--muted));color:hsl(var(--muted-foreground));
+}
+.login-wrap{flex:1 1 auto;display:grid;place-items:center;padding:1.5rem 1rem}
+body[data-view="login"] main{padding:0}
+.login-card{width:100%;max-width:23rem}
+.login-brand{display:flex;align-items:center;gap:.6rem;font-weight:600;margin-bottom:1.25rem}
+
+/* ───────────────────────── 响应式 ───────────────────────── */
+@media (max-width:1023px){
+  .shell{grid-template-columns:minmax(0,1fr)}
+  .sidebar{
+    position:fixed;inset:0 auto 0 0;width:var(--sidebar-w);z-index:40;
+    transform:translateX(-100%);transition:transform .16s ease;
+  }
+  body[data-nav="open"] .sidebar{transform:none;box-shadow:0 0 0 100vmax hsl(222 47% 11% / .45)}
+  .nav-toggle{display:inline-flex}
+  main{padding:1.1rem 1rem 2rem}
+  .topbar{padding:0 .85rem}
+  .kpi-grid,.kpi-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:560px){
+  .kpi-grid,.kpi-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpi-value{font-size:1.5rem}
+  .kpi-grid .uk-card-body,.kpi-grid-3 .uk-card-body{padding:1rem}
+  .page-head h1{font-size:1.25rem}
+  .crumb .crumb-root{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+	</head>
+	<body data-view={ d.BodyView() }>
+
+	<div class="shell">
+	  <!-- ───────── 侧栏 ───────── -->
+	  <aside class="sidebar">
+	    <div class="brand"><span class="brand-mark">WB</span><span>WorkBuddy 网关</span></div>
+	    <ul class="nav uk-nav">
+	      @navItem(d, "overview", "总览")
+	      @navItem(d, "accounts", "账号")
+	      @navItem(d, "models", "模型")
+	      @navItem(d, "tasks", "任务")
+	      @navItem(d, "credits", "积分")
+	      @navItem(d, "settings", "设置")
+	    </ul>
+	    <div class="sidebar-foot">单管理员 · 本地会话 · { d.Version }</div>
+	  </aside>
+
+	  <!-- ───────── 主区 ───────── -->
+	  <div class="content">
+	    <header class="topbar">
+	      <button class="uk-btn uk-btn-ghost uk-btn-sm uk-btn-icon nav-toggle" aria-label="打开导航" onclick="wbToggleNav()">
+	        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>
+	      </button>
+	      <nav class="crumb" aria-label="面包屑">
+	        <span class="crumb-root">WorkBuddy 网关</span>
+	        <span aria-hidden="true">/</span>
+	        <b>{ d.Title }</b>
+	      </nav>
+	      <button class="uk-btn uk-btn-default uk-btn-sm" id="theme-btn" onclick="wbToggleTheme()">深色</button>
+	      <form method="post" action="/ui/logout">
+	        <input type="hidden" name="csrf" value={ d.CSRF }/>
+	        <button class="uk-btn uk-btn-ghost uk-btn-sm" type="submit">退出</button>
+	      </form>
+	      <span class="avatar-chip" title="管理员">AD</span>
+	    </header>
+
+	    <main>
+	      @body
+	    </main>
+	  </div>
+	</div>
+
+	<div class="toast-host" id="toast-host" role="status" aria-live="polite"></div>
+
+	<script>
+	/* The only client behaviour this round: theme choice, the narrow-screen nav
+	   and a toast helper the Datastar actions can call. */
+	(function () {
+	  var root = document.documentElement;
+	  var btn = document.getElementById("theme-btn");
+	  function syncLabel() {
+	    if (btn) btn.textContent = root.classList.contains("dark") ? "浅色" : "深色";
+	  }
+	  window.wbToggleTheme = function () {
+	    var dark = !root.classList.contains("dark");
+	    root.classList.toggle("dark", dark);
+	    document.cookie = "wb2api_theme=" + (dark ? "dark" : "light") +
+	      ";path=/;max-age=31536000;SameSite=Lax";
+	    syncLabel();
+	  };
+	  window.wbToggleNav = function () {
+	    document.body.dataset.nav = document.body.dataset.nav === "open" ? "" : "open";
+	  };
+	  window.wbToast = function (msg) {
+	    var host = document.getElementById("toast-host");
+	    if (!host) return;
+	    host.innerHTML = "";
+	    var el = document.createElement("div");
+	    el.className = "uk-alert";
+	    var title = document.createElement("div");
+	    title.className = "uk-alert-title";
+	    title.textContent = msg;
+	    el.appendChild(title);
+	    host.appendChild(el);
+	    setTimeout(function () { host.innerHTML = ""; }, 2400);
+	  };
+	  syncLabel();
+	})();
+	</script>
+	</body>
+	</html>
+}
+
+// navHref is the route of one sidebar entry.
+func navHref(view string) string { return "/ui/" + view }
+
+// navIcon returns the icon of one sidebar entry. Split into one component per
+// view so the path data stays readable.
+func navIcon(view string) templ.Component {
+	switch view {
+	case "accounts":
+		return navIconAccounts()
+	case "models":
+		return navIconModels()
+	case "tasks":
+		return navIconTasks()
+	case "credits":
+		return navIconCredits()
+	case "settings":
+		return navIconSettings()
+	default:
+		return navIconOverview()
+	}
+}
+
+// navItem is one sidebar entry. The active entry carries uk-active and
+// aria-current="page"; an inactive entry carries neither.
+templ navItem(d ShellData, view, label string) {
+	<li
+		if d.View == view {
+			class="uk-active"
+		}
+	><a
+		href={ navHref(view) }
+		if d.View == view {
+			aria-current="page"
+		}
+	>@navIcon(view)@navText(label)</a></li>
+}
+
+// navText wraps the entry label so it can sit next to the icon component
+// without being parsed as that component's children block.
+templ navText(label string) {
+	{ label }
+}
+
+templ navIconOverview() {
+	<svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+}
+
+templ navIconAccounts() {
+	<svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="5.5" r="2.6"/><path d="M2.6 13.4c.6-2.6 2.7-4 5.4-4s4.8 1.4 5.4 4"/></svg>
+}
+
+templ navIconModels() {
+	<svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"/><path d="M2.5 5 8 8.2 13.5 5M8 8.2v6"/></svg>
+}
+
+templ navIconTasks() {
+	<svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.8"/><path d="M8 4.8V8l2.2 1.6"/></svg>
+}
+
+templ navIconCredits() {
+	<svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.8"/><path d="M8 4.6v6.8M10.4 6.3H6.9a1.5 1.5 0 0 0 0 3h2.2a1.5 1.5 0 0 1 0 3H5.6"/></svg>
+}
+
+templ navIconSettings() {
+	<svg class="nav-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.4 4.4h7.2M12 4.4h1.6M2.4 8h2.4M7.2 8h6.4M2.4 11.6h6.4M11.2 11.6h2.4"/><circle cx="10.8" cy="4.4" r="1.4"/><circle cx="6" cy="8" r="1.4"/><circle cx="10" cy="11.6" r="1.4"/></svg>
+}

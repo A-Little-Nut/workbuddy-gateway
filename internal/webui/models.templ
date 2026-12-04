@@ -1,0 +1,151 @@
+package webui
+
+import "net/url"
+
+// ModelsPage is the model view: one row per model in the pool-wide union. The
+// table is filled server-side; the search box filters rows in the browser
+// through a Datastar signal, so typing never hits the server.
+templ ModelsPage(d page) {
+	@Shell(d.shellData(), modelsContent(d))
+}
+
+// modelsContent is the page body inside the shell's <main>.
+templ modelsContent(d page) {
+	<section class="page active" data-page="models" data-signals="{q: ''}">
+		<div class="page-head">
+			<div>
+				<h1>模型</h1>
+				<p>各账号模型并集与倍率 · 目录缓存 60 秒</p>
+			</div>
+			<div class="page-actions">
+				<input class="uk-input uk-form-small" type="search" style="width:14rem" placeholder="搜索模型" aria-label="搜索模型" data-bind="q"/>
+			</div>
+		</div>
+
+		if d.ModelNotice != "" {
+			<div class="uk-card uk-card-default uk-card-body">
+				<div class="empty">
+					<div class="empty-icon">
+						<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 4.3v9.4L12 21l-7.5-4.3V7.3z"/><path d="M4.5 7.3 12 11.6l7.5-4.3M12 11.6V21"/></svg>
+					</div>
+					<div class="card-title">{ d.ModelNotice }</div>
+					<p class="t-dim">{ d.ModelDetail }</p>
+				</div>
+			</div>
+		} else {
+			if len(d.ModelWarnings) > 0 {
+				<div class="uk-alert uk-alert-warning" role="status">
+					<div class="uk-alert-title">部分账号读取失败</div>
+					<ul class="t-dim" style="margin:.35rem 0 0;padding-left:1.1rem;font-size:.8rem">
+						for _, warning := range d.ModelWarnings {
+							<li>{ warning }</li>
+						}
+					</ul>
+				</div>
+			}
+
+			<div class="uk-card uk-card-default">
+				<div style="overflow-x:auto">
+					<table class="uk-table uk-table-divider uk-table-hover uk-table-middle">
+						<thead>
+							<tr>
+								<th>模型</th><th>上下文</th><th>最大输出</th><th class="uk-text-right">倍率</th>
+								<th>思考档位</th><th class="uk-text-right">可用账号</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, row := range d.ModelRows {
+								<tr data-model={ row.Model } data-show="$q.trim() === '' || ctx.el.dataset.model.toLowerCase().includes($q.trim().toLowerCase())">
+									<td>
+										<div class="cell-main">{ row.Model }</div>
+										if row.Vendor != "" {
+											<div class="cell-sub">{ vendorLabel(row.Vendor) }</div>
+										}
+									</td>
+									<td class="num t-dim" title="模型矩阵结果未包含该字段">—</td>
+									<td class="num t-dim" title="模型矩阵结果未包含该字段">—</td>
+									<td class="uk-text-right"><span class="uk-badge uk-badge-secondary">{ formatMultiplier(row.Multiplier) }</span></td>
+									<td class="t-dim" title="模型矩阵结果未包含该字段">—</td>
+									<td class="uk-text-right">
+										<button type="button" class="uk-btn uk-btn-default uk-btn-sm num" aria-label={ "查看 " + row.Model + " 的可用账号" } data-on-click={ "@get('/ui/models/avail?model=" + url.QueryEscape(row.Model) + "')" }>{ row.AvailableCount } / { row.Total } 可用</button>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+				<div class="card-foot-line">
+					<span>共 <b class="num">{ len(d.ModelRows) }</b> 个模型 · <b class="num">{ d.ModelAccounts }</b> 个账号参与并集</span>
+					<span>倍率来自上游模型接口；上下文档位等字段矩阵未返回，显示为 —</span>
+				</div>
+			</div>
+
+			<dialog id="model-avail" class="ui-dialog" aria-labelledby="model-avail-title">
+				<div class="dlg">
+					<div class="uk-modal-dialog">
+						<div class="uk-modal-header">
+							<div class="uk-modal-title" id="model-avail-title">模型可用账号</div>
+							<button type="button" class="uk-btn uk-btn-ghost uk-btn-sm uk-btn-icon" aria-label="关闭" onclick="wbCloseAvail()">✕</button>
+						</div>
+						<div class="uk-modal-body" id="model-avail-panel">
+							<p class="t-dim">点击「N / M 可用」查看账号明细。</p>
+						</div>
+					</div>
+				</div>
+			</dialog>
+
+			<script>
+			/* Native <dialog>; data comes from the Datastar patch into #model-avail-panel. */
+			(function () {
+			  var dlg = document.getElementById("model-avail");
+			  if (!dlg) return;
+			  window.wbShowAvail = function () {
+			    if (!dlg.open) dlg.showModal();
+			  };
+			  window.wbCloseAvail = function () {
+			    if (dlg.open) dlg.close();
+			  };
+			})();
+			</script>
+		}
+	</section>
+}
+
+// ModelAvailPanel is the availability dialog body. The wrapper opens the dialog
+// after the patch lands; the error branch uses the same wrapper so a failed
+// lookup still explains itself in the modal instead of doing nothing.
+templ ModelAvailPanel(d page) {
+	<div id="model-avail-body" data-on-load="wbShowAvail()">
+		if d.ModelError != "" {
+			<div class="uk-alert uk-alert-destructive"><div class="uk-alert-title">{ d.ModelError }</div></div>
+		} else {
+			<p class="cell-sub" style="margin-bottom:.9rem">
+				<b>{ d.ModelRow.Model }</b> · <b class="num">{ d.ModelRow.AvailableCount }</b> / <b class="num">{ d.ModelRow.Total }</b> 个账号可用；不可用原因见下方分组。
+			</p>
+			<div class="field-label" style="margin-bottom:.4rem">可用（{ len(d.ModelRow.Available) }）</div>
+			<div class="chips">
+				if len(d.ModelRow.Available) > 0 {
+					for _, account := range d.ModelRow.Available {
+						<span class={ "tag " + account.Class } title={ account.UID }>{ account.Name }</span>
+					}
+				} else {
+					<span class="t-dim">没有账号可用。</span>
+				}
+			</div>
+			<div class="field-label" style="margin:1rem 0 .4rem">不可用（{ len(d.ModelRow.Missing) }）</div>
+			<div class="chips">
+				if len(d.ModelRow.Missing) > 0 {
+					for _, account := range d.ModelRow.Missing {
+						<span class={ "tag " + account.Class } if account.Detail != "" {
+							title={ account.Detail }
+						} else {
+							title={ account.Reason }
+						}>{ account.Name }（{ account.Reason }）</span>
+					}
+				} else {
+					<span class="t-dim">没有不可用的账号。</span>
+				}
+			</div>
+		}
+	</div>
+}

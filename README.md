@@ -32,7 +32,7 @@ bin/wb2api
 | `internal/pool` | selection, cooldowns, manual disable, persistence |
 | `internal/upstream` | CodeBuddy protocol (phase 1) |
 | `internal/httpapi` | the `/v1` data plane |
-| `internal/webui` | server-rendered admin UI, htmx, vendored CSS |
+| `internal/webui` | server-rendered admin UI, templ + Datastar, vendored Franken UI assets |
 | `internal/taskjs` | goja runtime that executes the task scripts in `tasks/` |
 | `tasks/` | JavaScript task scripts (check-in, keep-alive, …) |
 

@@ -1,0 +1,281 @@
+package webui
+
+// SettingsPage is the data of the settings view: the shell fields plus the six
+// configuration groups and the alert slot.
+type SettingsPage struct {
+	Shell    ShellData
+	Settings settingsView
+}
+
+// SettingsPageView is the whole page: shell plus the settings view.
+templ SettingsPageView(d SettingsPage) {
+	@Shell(d.Shell, settingsContent(d))
+}
+
+// settingsContent is the page body inside the shell's <main>.
+templ settingsContent(d SettingsPage) {
+	<section class="page active" data-page="settings">
+		<form id="settings-csrf" hidden><input type="hidden" name="csrf" value={ d.Shell.CSRF }/></form>
+
+		<div class="page-head">
+			<div>
+				<h1>设置</h1>
+				<p>对应 config.json 的全部配置项；保存写回文件，重启后生效</p>
+			</div>
+			<div class="page-actions">
+				<button type="button" class="uk-btn uk-btn-default uk-btn-sm uk-btn-icon" uk-tooltip="title: 恢复默认; pos: bottom" aria-label="恢复默认" data-on-click="@post('/ui/settings/reset', {contentType: 'form', selector: '#settings-csrf'})">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M3 12a9 9 0 1 0 2.6-6.4"/><path d="M3 3v6h6"/></svg>
+				</button>
+				<button type="submit" form="settings-form" class="uk-btn uk-btn-primary uk-btn-sm uk-btn-icon" uk-tooltip="title: 保存到 config.json; pos: bottom" aria-label="保存">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M4 4h11l5 5v11H4z"/><path d="M8 4v6h8"/><path d="M8 20v-6h8v6"/></svg>
+				</button>
+			</div>
+		</div>
+
+		<div class="settings-alert-slot">@SettingsAlert(d.Settings)</div>
+		@SettingsForm(d)
+
+		<dialog id="settings-prompt" class="ui-dialog" aria-labelledby="settings-prompt-title">
+			<div class="dlg">
+				<div class="uk-modal-dialog">
+					<div class="uk-modal-header">
+						<div class="uk-modal-title" id="settings-prompt-title">默认系统提示词</div>
+						<button type="button" class="uk-btn uk-btn-ghost uk-btn-sm uk-btn-icon" aria-label="关闭" onclick="wbCloseSettingsPrompt()">✕</button>
+					</div>
+					<div class="uk-modal-body" id="settings-prompt-panel">@settingsPromptBody(d.Settings)</div>
+				</div>
+			</div>
+		</dialog>
+
+		@settingsStyles()
+		<script>
+		/* Chip editing and the read-only prompt dialog. The listeners are
+		   delegated from the document because a successful save replaces the
+		   whole form, which would drop handlers bound to its elements. */
+		(function () {
+		  function parts(el) {
+		    var wrap = el.closest("[data-chip-box]");
+		    if (!wrap) return null;
+		    var box = document.getElementById(wrap.dataset.chipBox);
+		    var input = wrap.querySelector("[data-chip-input]");
+		    if (!box || !input) return null;
+		    return { box: box, input: input };
+		  }
+		  function addChip(el) {
+		    var found = parts(el);
+		    if (!found) return;
+		    var box = found.box, input = found.input;
+		    var v = (input.value || "").trim();
+		    if (!v) return;
+		    if (box.dataset.numeric === "1" && !/^\d{1,2}$/.test(v)) { input.value = ""; return; }
+		    var hidden = box.querySelectorAll('input[type="hidden"]');
+		    for (var i = 0; i < hidden.length; i++) {
+		      if (hidden[i].value === v) { input.value = ""; return; }
+		    }
+		    var empty = box.querySelector(".chip-empty");
+		    if (empty) empty.remove();
+		    var chip = document.createElement("span");
+		    chip.className = "chip";
+		    chip.appendChild(document.createTextNode(v));
+		    var field = document.createElement("input");
+		    field.type = "hidden";
+		    field.name = box.dataset.name;
+		    field.value = v;
+		    chip.appendChild(field);
+		    var x = document.createElement("button");
+		    x.type = "button";
+		    x.className = "chip-x";
+		    x.setAttribute("aria-label", "移除 " + v);
+		    x.setAttribute("data-remove-chip", "");
+		    x.textContent = "\u00d7";
+		    chip.appendChild(x);
+		    box.appendChild(chip);
+		    input.value = "";
+		    input.focus();
+		  }
+		  document.addEventListener("click", function (e) {
+		    var add = e.target.closest("[data-add-chip]");
+		    if (add) { addChip(add); return; }
+		    var rm = e.target.closest("[data-remove-chip]");
+		    if (rm) { var chip = rm.closest(".chip"); if (chip) chip.remove(); }
+		  });
+		  document.addEventListener("keydown", function (e) {
+		    if (e.key !== "Enter" || !e.target.matches("[data-chip-input]")) return;
+		    e.preventDefault();
+		    addChip(e.target);
+		  });
+		  window.wbShowSettingsPrompt = function () {
+		    var dlg = document.getElementById("settings-prompt");
+		    if (dlg && !dlg.open) dlg.showModal();
+		  };
+		  window.wbCloseSettingsPrompt = function () {
+		    var dlg = document.getElementById("settings-prompt");
+		    if (dlg && dlg.open) dlg.close();
+		  };
+		})();
+		</script>
+	</section>
+}
+
+// SettingsAlert is the page's alert slot. It is patched on every save and reset
+// so a later success clears the failure an earlier attempt left behind.
+templ SettingsAlert(d settingsView) {
+	<div id="settings-alert">
+		if d.Notice != "" {
+			<div class={ d.alertClass() } role="status">
+				<div class="uk-alert-title">{ d.Notice }</div>
+			</div>
+		}
+	</div>
+}
+
+// SettingsForm is the whole form. A successful save patches it with the saved
+// values (which also clears the password input); a failed save only patches the
+// alert, so the operator's edits survive.
+templ SettingsForm(d SettingsPage) {
+	<form id="settings-form" method="post" action="/ui/settings" data-on-submit="@post('/ui/settings', {contentType: 'form'})">
+		<input type="hidden" name="csrf" value={ d.Shell.CSRF }/>
+		<!-- Marks a whole-form submit: without it the handler treats the POST as a
+		     partial update, so an absent checkbox cannot silently turn a switch off. -->
+		<input type="hidden" name="settings.full" value="1"/>
+		if d.Settings.Path == "" {
+			<div class="uk-alert uk-alert-warning" role="status" style="margin-bottom:1rem">
+				<div class="uk-alert-title">未接入配置文件路径</div>
+				<p class="cell-sub">服务端没有把 config.json 的路径交给管理界面；此时保存会失败并说明原因。</p>
+			</div>
+		}
+		<div class="stack">
+			for _, g := range d.Settings.Groups {
+				<div class="uk-card uk-card-default uk-card-body">
+					<div class="card-head">
+						<div class="card-title">{ g.Title }</div>
+						<span class="uk-label">{ g.Note }</span>
+					</div>
+					for _, r := range g.Rows {
+						@settingsRow(r)
+					}
+				</div>
+			}
+		</div>
+	</form>
+}
+
+// settingsRow is one line of the form: name, one-line hint, the control for
+// this kind.
+templ settingsRow(row settingRow) {
+	<div class="setting-row">
+		<div>
+			<div class="setting-name">{ row.Name } <code class="setting-key">{ row.Key }</code></div>
+			<div class="setting-hint">{ row.Hint }</div>
+		</div>
+		<div class={ row.controlClass() }>
+			if row.Kind == "text" {
+				<input class={ "uk-input uk-form-small", row.Width } type="text" name={ row.Field } value={ row.Value } placeholder={ row.Placeholder } aria-label={ row.Name }/>
+			} else if row.Kind == "password" {
+				<input class={ "uk-input uk-form-small", row.Width } type="password" name={ row.Field } value="" placeholder={ row.Placeholder } autocomplete="new-password" aria-label={ row.Name }/>
+			} else if row.Kind == "number" {
+				<input class={ "uk-input uk-form-small", row.Width } type="number" name={ row.Field } value={ row.Value } min="0" step={ row.Step } aria-label={ row.Name }/>
+			} else if row.Kind == "textarea" {
+				<textarea class="uk-textarea uk-form-small" name={ row.Field } rows="3" placeholder={ row.Placeholder } aria-label={ row.Name }>{ row.Value }</textarea>
+			} else if row.Kind == "select" {
+				<select class={ "uk-select uk-form-small", row.Width } name={ row.Field } aria-label={ row.Name }>
+					for _, o := range row.Options {
+						<option value={ o.Value } selected?={ o.Value == row.Value }>{ o.Label }</option>
+					}
+				</select>
+			} else if row.Kind == "toggle" {
+				<label class="setting-switch">
+					<input type="checkbox" class="uk-toggle-switch uk-toggle-switch-primary" name={ row.Field } value="true" checked?={ row.Checked } aria-label={ row.Name }/>
+				</label>
+			} else if row.Kind == "chips" {
+				<div
+					class="chips"
+					id={ row.ChipID }
+					data-name={ row.Field }
+					if row.Numeric {
+						data-numeric="1"
+					}
+				>
+					if len(row.Values) == 0 {
+						<span class="t-dim chip-empty">未配置</span>
+					} else {
+						for _, v := range row.Values {
+							<span class="chip">{ v }<input type="hidden" name={ row.Field } value={ v }/><button type="button" class="chip-x" aria-label={ "移除 " + v } data-remove-chip>×</button></span>
+						}
+					}
+				</div>
+				<div class="chip-add" data-chip-box={ row.ChipID }>
+					if row.Numeric {
+						<input class="uk-input uk-form-small" id={ row.ChipInputID } type="number" min="0" max="23" placeholder="整点 0–23" aria-label={ row.AddLabel } data-chip-input/>
+					} else {
+						<input class="uk-input uk-form-small" id={ row.ChipInputID } type="text" placeholder="模型 ID" aria-label={ row.AddLabel } data-chip-input/>
+					}
+					<button type="button" class="uk-btn uk-btn-default uk-btn-sm uk-btn-icon" aria-label={ row.AddLabel } data-add-chip>
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" width="15" height="15"><path d="M12 5v14M5 12h14"/></svg>
+					</button>
+				</div>
+			} else if row.Kind == "prompt" {
+				<button type="button" class="uk-btn uk-btn-default uk-btn-sm uk-btn-icon" aria-label={ row.Name } data-on-click="@get('/ui/settings/prompt')">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.6"/></svg>
+				</button>
+			}
+		</div>
+	</div>
+}
+
+// SettingsPromptDialog is the fetched body of the read-only prompt dialog. The
+// wrapper opens the dialog after Datastar merges it, so a GET of this fragment
+// behaves like a click on the eye button.
+templ SettingsPromptDialog(d settingsView) {
+	<div id="settings-prompt-body" data-on-load="wbShowSettingsPrompt()">
+		@settingsPromptBody(d)
+	</div>
+}
+
+// settingsPromptBody is the dialog content: the constant sentence plus why it
+// cannot be edited.
+templ settingsPromptBody(d settingsView) {
+	<p class="cell-sub" style="margin:0 0 .45rem">仅在请求里没有任何 system 消息时插入；客户端自带 system 时原文透传。</p>
+	<div class="prompt-code">{ d.Prompt }</div>
+	<dl class="prompt-kv">
+		<div><dt>插入位置</dt><dd>messages 第 0 条</dd></div>
+		<div><dt>来源</dt><dd class="mono">internal/upstream/payload.go</dd></div>
+		<div><dt>可否修改</dt><dd>否 · 上游指纹要求固定值</dd></div>
+	</dl>
+}
+
+// settingsStyles carries the page-local CSS. It stays with the page (inside
+// <main>) because the shell's stylesheet is shared and already fixed.
+templ settingsStyles() {
+	<style>
+	.setting-row{display:flex;align-items:flex-start;justify-content:space-between;gap:1.5rem;padding:.7rem 0;border-bottom:1px solid hsl(var(--border))}
+	.setting-row:first-child{padding-top:.2rem}
+	.setting-row:last-child{border-bottom:0;padding-bottom:.2rem}
+	.setting-name{font-size:.88rem;font-weight:500;line-height:1.4}
+	.setting-key{margin-left:.35rem;font-family:var(--mono);font-size:.72rem;font-weight:400;color:hsl(var(--muted-foreground))}
+	.setting-hint{margin-top:.15rem;font-size:.76rem;line-height:1.5;color:hsl(var(--muted-foreground));max-width:46ch}
+	.setting-control{flex:none;display:flex;align-items:center;gap:.4rem}
+	.setting-control.stack-control{flex-direction:column;align-items:flex-end;gap:.4rem}
+	.setting-control.grow-control{flex:1 1 20rem;min-width:0;max-width:52rem}
+	.setting-control.grow-control .uk-textarea{width:100%}
+	.ctl-w{width:9rem}.ctl-w-sm{width:6.5rem}.ctl-w-lg{width:18rem}
+	.chip-add{display:flex;align-items:center;gap:.35rem}
+	.chip-add input{width:8rem}
+	.chip-x{border:0;background:transparent;color:inherit;cursor:pointer;font-size:.9rem;line-height:1;margin-left:.3rem;padding:0}
+	.chip-x:hover{color:hsl(var(--destructive))}
+	.setting-switch{display:inline-flex;align-items:center;cursor:pointer}
+	.settings-alert-slot:empty{display:none}
+	.settings-alert-slot .uk-alert{margin-bottom:1rem}
+	.prompt-code{margin:.2rem 0 .9rem;padding:.65rem .75rem;border-radius:var(--radius-sm);border:1px solid hsl(var(--border));background:hsl(var(--muted));font-family:var(--mono);font-size:.78rem;line-height:1.5;word-break:break-word}
+	.prompt-kv{display:flex;flex-direction:column;gap:.35rem;margin:0}
+	.prompt-kv>div{display:flex;justify-content:space-between;gap:1rem;font-size:.8rem}
+	.prompt-kv dt{color:hsl(var(--muted-foreground))}
+	.prompt-kv dd{margin:0;text-align:right}
+	@media (max-width:1023px){
+	  .setting-row{flex-direction:column;align-items:stretch;gap:.5rem}
+	  .setting-control{justify-content:flex-start;flex-wrap:wrap}
+	  .setting-control.stack-control{align-items:stretch}
+	  .ctl-w,.ctl-w-sm,.ctl-w-lg,.chip-add input{width:100%}
+	}
+	</style>
+}

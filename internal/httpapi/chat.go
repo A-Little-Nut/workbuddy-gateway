@@ -60,7 +60,7 @@ func (h *chatHandler) serve(w http.ResponseWriter, r *http.Request) {
 	var lastMsg string
 	var lastStatus int
 	for i := 0; i < attempts; i++ {
-		acct, release, err := h.pool.AcquireFor(probe.Model)
+		acct, release, err := h.pool.AcquireForSession(probe.Model, convID)
 		if err != nil {
 			break
 		}
