@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/accountlogin"
+	"git.nite07.com/nite/workbuddy-gateway/internal/auth"
 	"git.nite07.com/nite/workbuddy-gateway/internal/config"
 	"git.nite07.com/nite/workbuddy-gateway/internal/httpapi"
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
@@ -79,6 +80,14 @@ func serve(configPath string) error {
 		IdleWeightPerHour: cfg.Pool.IdleWeightPerHour,
 		IdleWeightMax:     cfg.Pool.IdleWeightMax,
 	})
+	// Load once synchronously: the model refresh below needs an account, and a
+	// goroutine-only load would race with it on startup.
+	if accounts, errs := auth.LoadDir(cfg.AuthDir); len(errs) > 0 || len(accounts) > 0 {
+		for _, err := range errs {
+			log.Printf("auth dir: %v", err)
+		}
+		p.Sync(accounts)
+	}
 	go p.Watch(ctx, cfg.AuthDir, 5*time.Second, func(err error) {
 		log.Printf("auth dir: %v", err)
 	})

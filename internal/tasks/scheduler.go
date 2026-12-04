@@ -164,6 +164,13 @@ func (s *Scheduler) runOne(ctx context.Context, kind, src string, acct *auth.Acc
 			s.opts.Pool.SetCredits(acct.UID, c)
 			return c
 		},
+		"activity": func() map[string]any {
+			conv := "wb2api-" + fmt.Sprint(time.Now().UnixMilli())
+			if err := s.opts.Upstream.ReportChatActivity(acct, conv, ""); err != nil {
+				return map[string]any{"ok": false, "message": err.Error()}
+			}
+			return map[string]any{"ok": true}
+		},
 		"sleep": func(ms int) { time.Sleep(time.Duration(ms) * time.Millisecond) },
 	}
 	return s.rt.RunBindings(ctx, kind, src, input, input)

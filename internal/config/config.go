@@ -93,7 +93,7 @@ func Default() Config {
 		},
 		Tasks: Tasks{
 			Dir:   "tasks",
-			Hours: map[string][]int{"checkin": {9, 21}, "keepalive": {22}},
+			Hours: map[string][]int{"checkin": {9, 21}, "keepalive": {22}, "activity": {10}},
 		},
 	}
 }

@@ -36,6 +36,7 @@
     "dir": "tasks",
     "hours": {
       "checkin": [9, 21],
+      "activity": [10],
       "keepalive": [22]
     }
   }
