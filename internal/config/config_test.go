@@ -138,6 +138,146 @@ func TestValidateCapabilityFields(t *testing.T) {
 	}
 }
 
+// ---- features (fingerprint lists) -------------------------------------
+
+// loadBody writes one config document and loads it back.
+func loadBody(t *testing.T, body string) (Config, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return Load(path)
+}
+
+func TestLoadReadsFeatureLists(t *testing.T) {
+	cfg, err := loadBody(t, `{
+		"api_key": "k",
+		"features": {
+			"sanitize_extra_features": ["new upstream phrase"],
+			"sanitize_extra_rewrites": [{"from": "new upstream phrase", "to": "new upstream wording"}]
+		}
+	}`)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := cfg.Features.FeatureList(); len(got) != 1 || got[0] != "new upstream phrase" {
+		t.Fatalf("features = %#v", got)
+	}
+	pairs := cfg.Features.RewritePairs()
+	if len(pairs) != 1 || pairs[0] != [2]string{"new upstream phrase", "new upstream wording"} {
+		t.Fatalf("rewrites = %#v", pairs)
+	}
+}
+
+// A rewrite that cannot do anything is rejected with its position, because the
+// sanitiser would otherwise skip it while the operator believes it is active.
+func TestValidateFeatureLists(t *testing.T) {
+	cases := map[string]struct {
+		mutate func(*Config)
+		want   string
+	}{
+		"blank feature": {
+			mutate: func(c *Config) { c.Features.SanitizeExtraFeatures = []string{"ok", "  "} },
+			want:   "features.sanitize_extra_features[1]",
+		},
+		"blank from": {
+			mutate: func(c *Config) {
+				c.Features.SanitizeExtraRewrites = []SanitizeRewrite{{From: "x", To: "y"}, {From: " ", To: "y"}}
+			},
+			want: "features.sanitize_extra_rewrites[1].from",
+		},
+		"from equals to": {
+			mutate: func(c *Config) {
+				c.Features.SanitizeExtraRewrites = []SanitizeRewrite{{From: "same word", To: "same word"}}
+			},
+			want: "features.sanitize_extra_rewrites[0]",
+		},
+		"too long": {
+			mutate: func(c *Config) {
+				c.Features.SanitizeExtraFeatures = []string{strings.Repeat("x", MaxSanitizeExtraLen+1)}
+			},
+			want: "features.sanitize_extra_features[0]",
+		},
+		"too many": {
+			mutate: func(c *Config) {
+				c.Features.SanitizeExtraRewrites = make([]SanitizeRewrite, MaxSanitizeExtraItems+1)
+				for i := range c.Features.SanitizeExtraRewrites {
+					c.Features.SanitizeExtraRewrites[i] = SanitizeRewrite{From: "a", To: "b"}
+				}
+			},
+			want: "features.sanitize_extra_rewrites",
+		},
+	}
+	for name, tc := range cases {
+		cfg := Default()
+		cfg.APIKey = "k"
+		tc.mutate(&cfg)
+		err := cfg.Validate()
+		if err == nil {
+			t.Errorf("%s: expected a validation error", name)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: error %q does not name %q", name, err, tc.want)
+		}
+	}
+}
+
+// A rejected list must keep the old file: Load is what a restart runs, and a
+// config that cannot be loaded must never be left half-written.
+func TestLoadRejectsIdenticalRewritePair(t *testing.T) {
+	_, err := loadBody(t, `{
+		"api_key": "k",
+		"features": {"sanitize_extra_rewrites": [{"from": "word", "to": "word"}]}
+	}`)
+	if err == nil {
+		t.Fatal("Load accepted a from==to rewrite")
+	}
+	if !strings.Contains(err.Error(), "sanitize_extra_rewrites[0]") {
+		t.Fatalf("error does not name the offending entry: %v", err)
+	}
+}
+
+// An unset list has to look like a list in the file. This document is meant to
+// be edited by hand, and "null" reads like a broken key.
+func TestSaveWritesEmptyFeatureArrays(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	cfg := Default()
+	cfg.APIKey = "k"
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{`"sanitize_extra_features": []`, `"sanitize_extra_rewrites": []`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("config.json is missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, `"sanitize_extra_features": null`) || strings.Contains(text, `"sanitize_extra_rewrites": null`) {
+		t.Fatalf("an unset list was written as null:\n%s", text)
+	}
+}
+
+// A file written by an older version, or by hand with null, must still load.
+func TestLoadAcceptsNullFeatureLists(t *testing.T) {
+	cfg, err := loadBody(t, `{
+		"api_key": "k",
+		"features": {"sanitize_extra_features": null, "sanitize_extra_rewrites": null}
+	}`)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Features.SanitizeExtraFeatures) != 0 || len(cfg.Features.SanitizeExtraRewrites) != 0 {
+		t.Fatalf("null lists loaded as %#v", cfg.Features)
+	}
+}
+
 // ---- Save -------------------------------------------------------------
 
 // saveFixture is a configuration that touches every shape Save has to encode:
@@ -151,6 +291,8 @@ func saveFixture() Config {
 	cfg.Models = []string{"deepseek-v3.1", "glm-5.2"}
 	cfg.RateLimit = RateLimit{Enabled: true, PerMinute: 60}
 	cfg.Prompt = Prompt{Mode: PromptAppend, Text: "answer in Chinese"}
+	cfg.Features.SanitizeExtraFeatures = []string{"upstream phrase"}
+	cfg.Features.SanitizeExtraRewrites = []SanitizeRewrite{{From: "upstream phrase", To: "upstream wording"}}
 	cfg.Upstream.BaseURL = "https://www.codebuddy.cn"
 	cfg.Upstream.GlobalBaseURL = "https://www.workbuddy.ai"
 	cfg.Upstream.UserAgent = "WorkBuddy/5.11.3"
@@ -221,6 +363,11 @@ func TestSaveRoundTrip(t *testing.T) {
 	tasksAt := strings.Index(text, "\"tasks\"")
 	if !(listenAt < apiKeyAt && apiKeyAt < tasksAt) {
 		t.Fatalf("config keys are not in struct order:\n%s", text)
+	}
+	// The rewrite table is an object array: {"from":…,"to":…} is what an
+	// operator can read and edit, a positional ["a","b"] is not.
+	if !strings.Contains(text, `"from": "upstream phrase"`) || !strings.Contains(text, `"to": "upstream wording"`) {
+		t.Fatalf("rewrite pairs are not encoded as objects:\n%s", text)
 	}
 
 	got, err := Load(path)

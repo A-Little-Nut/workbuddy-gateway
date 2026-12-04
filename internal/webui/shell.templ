@@ -594,6 +594,56 @@ body[data-view="login"] main{padding:0}
 	      addChip(e.target);
 	    });
 	  })();
+	  /* Settings pair editor (the from/to rewrite table). Same delegated
+	     pattern as the chip editor: a row is two plain inputs named
+	     "<prefix>.from" and "<prefix>.to", submitted as two repeated fields in
+	     DOM order. Deleting a row removes both halves, so the server never has
+	     to renumber anything, and a save that replaces the form keeps working
+	     because the listeners live on the document. */
+	  (function () {
+	    function pairInput(name, placeholder) {
+	      var i = document.createElement("input");
+	      i.className = "uk-input uk-form-small";
+	      i.type = "text";
+	      i.name = name;
+	      i.placeholder = placeholder;
+	      return i;
+	    }
+	    function addPairRow(btn) {
+	      var box = document.getElementById(btn.dataset.pairBox);
+	      if (!box) return;
+	      var prefix = box.dataset.pairPrefix;
+	      if (!prefix) return;
+	      var row = document.createElement("div");
+	      row.className = "pair-row";
+	      row.setAttribute("data-pair-row", "");
+	      row.appendChild(pairInput(prefix + ".from", "原串"));
+	      var arrow = document.createElement("span");
+	      arrow.className = "pair-arrow";
+	      arrow.setAttribute("aria-hidden", "true");
+	      arrow.textContent = "\u2192";
+	      row.appendChild(arrow);
+	      row.appendChild(pairInput(prefix + ".to", "替换串"));
+	      var x = document.createElement("button");
+	      x.type = "button";
+	      x.className = "chip-x";
+	      x.setAttribute("data-remove-pair", "");
+	      x.setAttribute("aria-label", "删除这一条");
+	      x.textContent = "\u00d7";
+	      row.appendChild(x);
+	      box.appendChild(row);
+	      var first = row.querySelector("input");
+	      if (first) first.focus();
+	    }
+	    document.addEventListener("click", function (e) {
+	      var t = e.target;
+	      if (!t || !t.closest) return;
+	      var add = t.closest("[data-add-pair]");
+	      if (add) { addPairRow(add); return; }
+	      var rm = t.closest("[data-remove-pair]");
+	      if (rm) { var row = rm.closest("[data-pair-row]"); if (row) row.remove(); }
+	    });
+	  })();
 	  /* Icon repair. Franken's <uk-icon> is a Lit element: it builds its <svg>
 	     once, on its first update, and keeps it as a child of itself. A morph
 	     merge rewrites an existing subtree from parsed HTML, and the incoming

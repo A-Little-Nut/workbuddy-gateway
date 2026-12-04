@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"time"
 
@@ -16,6 +17,15 @@ import (
 func newUpstreamClient(cfg config.Config) *upstream.Client {
 	auth.SetGlobalEnabled(cfg.Upstream.GlobalEnabled)
 	c := upstream.New()
+	// The fingerprint sanitiser keeps its extra vocabulary in package state
+	// because every outbound payload passes through package-level helpers.
+	// Install it here, once, before the server accepts a request; a later save
+	// through the admin UI only writes config.json, so the new words take
+	// effect on the next start like every other key.
+	upstream.ConfigureSanitize(cfg.Features.FeatureList(), cfg.Features.RewritePairs())
+	if nf, nr := upstream.SanitizeExtraCounts(); nf > 0 || nr > 0 {
+		log.Printf("sanitize: %d extra features, %d extra rewrites from config", nf, nr)
+	}
 	if cfg.Upstream.BaseURL != "" {
 		c.ChatBaseCN = cfg.Upstream.BaseURL
 	}

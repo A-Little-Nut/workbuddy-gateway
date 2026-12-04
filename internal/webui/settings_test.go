@@ -16,6 +16,7 @@ import (
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/config"
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
+	"git.nite07.com/nite/workbuddy-gateway/internal/upstream"
 )
 
 // ---- fixture ----------------------------------------------------------
@@ -29,6 +30,8 @@ var settingsFields = []string{
 	"listen", "api_key", "auth_dir", "state_file", "models",
 	"rate_limit.enabled", "rate_limit.per_minute",
 	"prompt.mode", "prompt.text",
+	"features.sanitize_extra_features",
+	"features.sanitize_extra_rewrites.from", "features.sanitize_extra_rewrites.to",
 	"upstream.base_url", "upstream.global_base_url", "upstream.global_enabled",
 	"upstream.timeout", "upstream.header_timeout", "upstream.idle_timeout",
 	"upstream.user_agent", "upstream.client_version", "upstream.cli_version",
@@ -58,6 +61,10 @@ func settingsFixture(t *testing.T) (*Server, string, config.Config) {
 	cfg.Models = []string{"deepseek-v3.1", "glm-5.2"}
 	cfg.Upstream.BaseURL = "https://www.codebuddy.cn"
 	cfg.Upstream.UserAgent = "WorkBuddy/5.11.3"
+	cfg.Features.SanitizeExtraFeatures = []string{"fixture-feature-phrase"}
+	cfg.Features.SanitizeExtraRewrites = []config.SanitizeRewrite{
+		{From: "fixture-feature-phrase", To: "fixture feature phrase"},
+	}
 	cfg.Pool.CreditFloor = 100
 	cfg.UI.Enabled = true
 	hash, err := config.HashPassword("current-pw")
@@ -97,6 +104,13 @@ func settingsFormOf(t *testing.T, cfg config.Config, csrf string) url.Values {
 	set("rate_limit.per_minute", strconv.Itoa(cfg.RateLimit.PerMinute))
 	set("prompt.mode", cfg.Prompt.Mode)
 	set("prompt.text", cfg.Prompt.Text)
+	for _, f := range cfg.Features.SanitizeExtraFeatures {
+		form.Add("features.sanitize_extra_features", f)
+	}
+	for _, rw := range cfg.Features.SanitizeExtraRewrites {
+		form.Add("features.sanitize_extra_rewrites.from", rw.From)
+		form.Add("features.sanitize_extra_rewrites.to", rw.To)
+	}
 
 	set("upstream.base_url", cfg.Upstream.BaseURL)
 	set("upstream.global_base_url", cfg.Upstream.GlobalBaseURL)
@@ -229,8 +243,8 @@ func TestSettingsPageRendersEveryKey(t *testing.T) {
 			t.Fatalf("settings page missing %q", want)
 		}
 	}
-	if rows := strings.Count(body, `class="setting-row"`); rows != 45 {
-		t.Fatalf("rendered %d setting rows, want 45 (44 keys + the read-only prompt)", rows)
+	if rows := strings.Count(body, `class="setting-row"`); rows != 48 {
+		t.Fatalf("rendered %d setting rows, want 48 (46 keys + the prompt and built-in read-only rows)", rows)
 	}
 
 	// Every Config leaf must have a control, and the names the page emits must
@@ -333,6 +347,127 @@ func TestSettingsSaveWritesFileAndReloads(t *testing.T) {
 	// page shows the saved values.
 	if s.configNow().Listen != "127.0.0.1:19000" {
 		t.Fatalf("in-memory config was not updated: %q", s.configNow().Listen)
+	}
+}
+
+// The fingerprint block is part of the upstream card: the switch, the two
+// operator lists and the read-only built-in table have to be there, and the
+// built-in table has to show what the running binary actually compiles in.
+func TestSettingsPageShowsFingerprintBlock(t *testing.T) {
+	s, _, cfg := settingsFixture(t)
+	cookie := login(t, s)
+
+	body := get(t, s, "/ui/settings", cookie).Body.String()
+	builtinFeatures := upstream.BuiltinSanitizeFeatures()
+	builtinRewrites := upstream.BuiltinSanitizeRewrites()
+	for _, want := range []string{
+		"指纹净化",
+		"内置项随版本更新，不在此编辑",
+		// The editable pair table and its add/remove controls.
+		`data-pair-prefix="features.sanitize_extra_rewrites"`,
+		`name="features.sanitize_extra_rewrites.from"`,
+		`name="features.sanitize_extra_rewrites.to"`,
+		"data-add-pair", "data-remove-pair", "添加一条",
+		// The fixture's operator values are rendered back.
+		cfg.Features.SanitizeExtraFeatures[0],
+		cfg.Features.SanitizeExtraRewrites[0].From,
+		cfg.Features.SanitizeExtraRewrites[0].To,
+		// The read-only table reports the counts the binary compiles in.
+		"内置特征 · " + strconv.Itoa(len(builtinFeatures)) + " 条",
+		"内置改写 · " + strconv.Itoa(len(builtinRewrites)) + " 组",
+		builtinFeatures[0],
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("settings page missing %q", want)
+		}
+	}
+	if len(builtinFeatures) == 0 {
+		t.Fatal("the read-only table rendered no built-in features")
+	}
+}
+
+// Saving the two lists has to land in config.json in the documented object
+// shape and survive a Load, which is what the next start reads.
+func TestSettingsSaveWritesSanitizeExtras(t *testing.T) {
+	s, path, cfg := settingsFixture(t)
+	cookie := login(t, s)
+	sess, _ := s.parseSession(cookie.Value)
+
+	form := settingsFormOf(t, cfg, sess.csrf)
+	form["features.sanitize_extra_features"] = []string{"alpha-feature-phrase", "beta-feature-phrase"}
+	form["features.sanitize_extra_rewrites.from"] = []string{"alpha-feature-phrase", "beta-feature-phrase", ""}
+	form["features.sanitize_extra_rewrites.to"] = []string{"alpha feature phrase", "beta feature phrase", ""}
+
+	rec := postSettingsForm(t, s, cookie, "/ui/settings", form)
+	alert := patchFor(t, assertSSEResponse(t, rec), "#settings-alert").fields["fragments"]
+	if !strings.Contains(alert, "已写入配置文件") {
+		t.Fatalf("save failed: %s", alert)
+	}
+
+	raw, err := readFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Object pairs, not positional ["from","to"] arrays: the file is meant to be
+	// read and edited by hand.
+	for _, want := range []string{`"from": "alpha-feature-phrase"`, `"to": "alpha feature phrase"`} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("config.json is missing %q:\n%s", want, raw)
+		}
+	}
+	if strings.Contains(raw, `["alpha-feature-phrase"`) {
+		t.Fatalf("config.json wrote a positional rewrite array:\n%s", raw)
+	}
+
+	got, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load after save: %v", err)
+	}
+	want := []config.SanitizeRewrite{
+		{From: "alpha-feature-phrase", To: "alpha feature phrase"},
+		{From: "beta-feature-phrase", To: "beta feature phrase"},
+	}
+	if !reflect.DeepEqual(got.Features.SanitizeExtraFeatures, []string{"alpha-feature-phrase", "beta-feature-phrase"}) {
+		t.Fatalf("features = %#v", got.Features.SanitizeExtraFeatures)
+	}
+	if !reflect.DeepEqual(got.Features.SanitizeExtraRewrites, want) {
+		t.Fatalf("rewrites = %#v, want %#v", got.Features.SanitizeExtraRewrites, want)
+	}
+	// The paired lists are zipped in row order, and the fully blank third row
+	// (an added but unused row) is gone.
+	if !reflect.DeepEqual(s.configNow().Features, got.Features) {
+		t.Fatalf("in-memory features = %#v, want %#v", s.configNow().Features, got.Features)
+	}
+}
+
+// A row with a replacement but no original cannot become a rewrite; the save
+// has to say which row is wrong instead of dropping it.
+func TestSettingsSaveRejectsHalfFilledRewriteRow(t *testing.T) {
+	s, path, cfg := settingsFixture(t)
+	cookie := login(t, s)
+	sess, _ := s.parseSession(cookie.Value)
+	before, err := readFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	form := settingsFormOf(t, cfg, sess.csrf)
+	form["features.sanitize_extra_rewrites.from"] = []string{""}
+	form["features.sanitize_extra_rewrites.to"] = []string{"orphan replacement"}
+
+	alert := patchFor(t, assertSSEResponse(t, postDatastar(t, s, cookie, "/ui/settings", form)),
+		"#settings-alert").fields["fragments"]
+	for _, want := range []string{"保存失败", "第 1 行", "原串不能为空", "配置文件未改动"} {
+		if !strings.Contains(alert, want) {
+			t.Fatalf("failure alert missing %q: %s", want, alert)
+		}
+	}
+	after, err := readFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before != after {
+		t.Fatal("a rejected rewrite row was written to disk")
 	}
 }
 

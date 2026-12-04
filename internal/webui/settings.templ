@@ -86,12 +86,25 @@ templ SettingsForm(d SettingsPage) {
 						<span class="uk-label">{ g.Note }</span>
 					</div>
 					for _, r := range g.Rows {
-						@settingsRow(r)
+						if r.Kind == "section" {
+							@settingsSection(r)
+						} else {
+							@settingsRow(r)
+						}
 					}
 				</div>
 			}
 		</div>
 	</form>
+}
+
+// settingsSection is a sub-heading inside a card: the rows below it belong
+// together, but the card is still the unit that groups configuration keys.
+templ settingsSection(row settingRow) {
+	<div class="setting-section">
+		<div class="setting-section-title">{ row.Name }</div>
+		<div class="setting-section-hint">{ row.Hint }</div>
+	</div>
 }
 
 // settingsRow is one line of the form: name, one-line hint, the control for
@@ -147,7 +160,7 @@ templ settingsRow(row settingRow) {
 					if row.Numeric {
 						<input class="uk-input uk-form-small" id={ row.ChipInputID } type="number" min="0" max="23" placeholder="整点 0–23" aria-label={ row.AddLabel } data-chip-input/>
 					} else {
-						<input class="uk-input uk-form-small" id={ row.ChipInputID } type="text" placeholder="模型 ID" aria-label={ row.AddLabel } data-chip-input/>
+						<input class="uk-input uk-form-small" id={ row.ChipInputID } type="text" placeholder={ row.Placeholder } aria-label={ row.AddLabel } data-chip-input/>
 					}
 					<button type="button" class="uk-btn uk-btn-default uk-btn-sm uk-btn-icon" aria-label={ row.AddLabel } data-add-chip>
 						<uk-icon icon="plus" width="15" height="15" stroke-width="1.8"></uk-icon>
@@ -157,6 +170,49 @@ templ settingsRow(row settingRow) {
 				<button type="button" class="uk-btn uk-btn-default uk-btn-sm uk-btn-icon" aria-label={ row.Name } data-on-click="@get('/ui/settings/prompt')">
 					<uk-icon icon="eye" width="15" height="15" stroke-width="1.8"></uk-icon>
 				</button>
+			} else if row.Kind == "pairs" {
+				<!-- Two parallel repeated fields, in DOM order: the browser sends
+				     "<prefix>.from" and "<prefix>.to" as two lists the server zips
+				     back together, so deleting a row needs no renumbering. -->
+				<div class="pairs-wrap">
+					<div class="pairs" id={ row.PairBoxID } data-pair-prefix={ row.PairField }>
+						for _, rw := range row.Pairs {
+							<div class="pair-row" data-pair-row>
+								<input class="uk-input uk-form-small" type="text" name={ row.PairField + ".from" } value={ rw[0] } placeholder="原串" aria-label="原串"/>
+								<span class="pair-arrow" aria-hidden="true">→</span>
+								<input class="uk-input uk-form-small" type="text" name={ row.PairField + ".to" } value={ rw[1] } placeholder="替换串" aria-label="替换串"/>
+								<button type="button" class="chip-x" aria-label="删除这一条" data-remove-pair>×</button>
+							</div>
+						}
+					</div>
+					<button type="button" class="uk-btn uk-btn-default uk-btn-sm pair-add" data-add-pair data-pair-box={ row.PairBoxID }>
+						<uk-icon icon="plus" width="15" height="15" stroke-width="1.8"></uk-icon>
+						添加一条
+					</button>
+				</div>
+			} else if row.Kind == "readonly" {
+				<div class="builtin">
+					<div class="builtin-list">
+						<div class="builtin-title">内置特征 · { row.featureCount() }</div>
+						<div class="builtin-chips">
+							for _, f := range row.Values {
+								<span class="chip chip-ro">{ f }</span>
+							}
+						</div>
+					</div>
+					<div class="builtin-list">
+						<div class="builtin-title">内置改写 · { row.rewriteCount() }</div>
+						<div class="builtin-pairs">
+							for _, rw := range row.Pairs {
+								<div class="builtin-pair">
+									<code>{ rw[0] }</code>
+									<span class="pair-arrow" aria-hidden="true">→</span>
+									<code>{ rw[1] }</code>
+								</div>
+							}
+						</div>
+					</div>
+				</div>
 			}
 		</div>
 	</div>
@@ -210,11 +266,28 @@ templ settingsStyles() {
 	.prompt-kv>div{display:flex;justify-content:space-between;gap:1rem;font-size:.8rem}
 	.prompt-kv dt{color:hsl(var(--muted-foreground))}
 	.prompt-kv dd{margin:0;text-align:right}
+	.setting-section{margin:1.1rem 0 .2rem;padding-top:.9rem;border-top:1px dashed hsl(var(--border))}
+	.setting-section-title{font-size:.82rem;font-weight:600}
+	.setting-section-hint{margin-top:.2rem;font-size:.76rem;line-height:1.5;color:hsl(var(--muted-foreground));max-width:52ch}
+	.pairs-wrap{display:flex;flex-direction:column;gap:.45rem;width:100%}
+	.pairs{display:flex;flex-direction:column;gap:.35rem;width:100%}
+	.pair-row{display:flex;align-items:center;gap:.4rem;width:100%}
+	.pair-row input{flex:1 1 0;min-width:0}
+	.pair-arrow{flex:none;color:hsl(var(--muted-foreground));font-size:.8rem}
+	.pair-add{align-self:flex-start}
+	.builtin{display:flex;flex-direction:column;gap:.6rem;width:100%}
+	.builtin-title{font-size:.74rem;color:hsl(var(--muted-foreground));margin-bottom:.3rem}
+	.builtin-chips{display:flex;flex-wrap:wrap;gap:.3rem}
+	.chip-ro{font-family:var(--mono);font-size:.72rem}
+	.builtin-pairs{display:flex;flex-direction:column;gap:.25rem;max-height:12rem;overflow:auto}
+	.builtin-pair{display:flex;gap:.45rem;align-items:baseline;font-size:.72rem;line-height:1.5}
+	.builtin-pair code{font-family:var(--mono);white-space:pre-wrap;word-break:break-word}
 	@media (max-width:1023px){
 	  .setting-row{flex-direction:column;align-items:stretch;gap:.5rem}
 	  .setting-control{justify-content:flex-start;flex-wrap:wrap}
 	  .setting-control.stack-control{align-items:stretch}
 	  .ctl-w,.ctl-w-sm,.ctl-w-lg,.chip-add input{width:100%}
+	  .pair-row{flex-wrap:wrap}
 	}
 	</style>
 }

@@ -15,6 +15,10 @@
     "mode": "off",
     "text": ""
   },
+  "features": {
+    "sanitize_extra_features": [],
+    "sanitize_extra_rewrites": []
+  },
   "upstream": {
     "timeout": "120s",
     "header_timeout": "120s",
