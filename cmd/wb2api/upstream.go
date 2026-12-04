@@ -1,7 +1,10 @@
 package main
 
 import (
+	"net/http"
 	"time"
+
+	"git.nite07.com/nite/workbuddy-gateway/internal/auth"
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/config"
 	"git.nite07.com/nite/workbuddy-gateway/internal/upstream"
@@ -11,6 +14,7 @@ import (
 // in upstream.New so that a bare config still reproduces the official client
 // fingerprint.
 func newUpstreamClient(cfg config.Config) *upstream.Client {
+	auth.SetGlobalEnabled(cfg.Upstream.GlobalEnabled)
 	c := upstream.New()
 	if cfg.Upstream.BaseURL != "" {
 		c.ChatBaseCN = cfg.Upstream.BaseURL
@@ -23,9 +27,25 @@ func newUpstreamClient(cfg config.Config) *upstream.Client {
 	c.ClientVersion = cfg.Upstream.ClientVersion
 	c.CliVersion = cfg.Upstream.CliVersion
 	c.UAStyle = cfg.Upstream.UAStyle
+	c.DeviceToken = cfg.Upstream.DeviceToken
+	c.PassthroughIP = cfg.Upstream.PassthroughIP
+	if cfg.Upstream.Sanitize != nil {
+		c.SanitizeFingerprints = *cfg.Upstream.Sanitize
+	}
+	if cfg.Upstream.Gzip != nil {
+		c.GzipBody = *cfg.Upstream.Gzip
+	}
 	c.HeaderTimeout = cfg.UpstreamTimeout()
 	c.IdleTimeout = parseOr(cfg.Upstream.IdleTimeout, 5*time.Minute)
 	c.HTTP.Timeout = cfg.UpstreamTimeout()
+	// ResponseHeaderTimeout is what bounds the first byte of a stream, and it
+	// was hard-coded while the config exposed a knob nobody read.
+	if tr, ok := c.ChatHTTP.Transport.(*http.Transport); ok {
+		tr.ResponseHeaderTimeout = c.HeaderTimeout
+	}
+	if tr, ok := c.HTTP.Transport.(*http.Transport); ok {
+		tr.ResponseHeaderTimeout = c.HeaderTimeout
+	}
 	return c
 }
 

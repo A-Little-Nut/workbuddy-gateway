@@ -90,6 +90,7 @@ func (s *Server) loadAccounts() []*auth.Account {
 
 // pendingLogin tracks sign-ins started from the browser.
 type pendingLogin struct {
+	mu      sync.Mutex
 	realm   string
 	authURL string
 	started time.Time
@@ -98,12 +99,7 @@ type pendingLogin struct {
 	err     error
 }
 
-func (s *Server) loginStore() *sync.Map {
-	if s.logins == nil {
-		s.logins = &sync.Map{}
-	}
-	return s.logins
-}
+func (s *Server) loginStore() *sync.Map { return s.logins }
 
 func (s *Server) addAccountForm(w http.ResponseWriter, r *http.Request) {
 	sess, _ := s.currentSession(r)
@@ -153,6 +149,10 @@ func (s *Server) addAccountStatus(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "login_status", page{Error: "This sign-in expired. Start again."})
 		return
 	}
+	// htmx polls every two seconds; two overlapping polls or two browser tabs
+	// would otherwise Poll and Save twice, racing on the same file.
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if !p.done {
 		res, err := s.opts.Login.Poll(r.Context(), p.realm, state)
 		switch {

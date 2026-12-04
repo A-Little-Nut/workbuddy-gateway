@@ -7,7 +7,7 @@ IMAGE ?= workbuddy-gateway:local
 all: build
 
 build:
-	$(GO) build -trimpath -ldflags "-X main.version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev)" -o $(BIN) ./cmd/wb2api
+	$(GO) build -trimpath -ldflags "-X git.nite07.com/nite/workbuddy-gateway/internal/version.Version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev)" -o $(BIN) ./cmd/wb2api
 
 test:
 	$(GO) test ./...

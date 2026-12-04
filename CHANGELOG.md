@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.3.0 — 2026-12-04
+
+### Fixed
+
+- Credential files are read in every shape that exists in the wild (nested
+  camelCase from the panel and login.sh, flat snake_case from the old CLI), and
+  saving no longer drops `enterpriseId`, `proxy` or unknown fields.
+- The global realm switch now gates the whole fingerprint, not just the base
+  URL: with it off, a global account no longer sends global headers to the CN
+  host.
+- Channel-check detection recognises both codes (`11128` and `11-128`), gzip
+  retries use the measured marker list, and an incompressible body is no longer
+  sent gzipped.
+- Conversation ids are derived with a per-process salt and a turn key, so the
+  header family aggregates per turn without exposing a computable hash of the
+  prompt.
+- Cooldown policy moved into the pool and reads its durations from the
+  configuration; model-level rejections block only that model, and repeated 401s
+  are needed before an account is disabled.
+- A transient auth-directory read failure no longer empties the pool and wipes
+  the saved state; temporary files are unique; snapshots read accounts under the
+  lock.
+- The version string is injected at the right symbol, so `/healthz` no longer
+  reports `dev` for release builds.
+
 ## 0.2.0 — 2026-12-04
 
 ### Added

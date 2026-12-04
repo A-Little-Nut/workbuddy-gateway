@@ -60,6 +60,13 @@ type Client struct {
 
 	channelBlockedMu sync.Mutex
 	channelBlocked   map[string]time.Time
+
+	// efforts caches what each model accepts, per realm. The rewrite pipeline
+	// downgrades illegal levels instead of letting the upstream reject the
+	// request, so the catalogue has to reach the request path.
+	effortsMu      sync.RWMutex
+	efforts        map[string]map[string][]string
+	defaultEfforts map[string]map[string]string
 }
 
 // New returns a client configured for the official desktop fingerprint.
@@ -102,8 +109,9 @@ func (c *Client) chatBase(a *auth.Account) string {
 }
 
 // prepareBody applies the request rewrite pipeline and the cache-key injection.
-func (c *Client) prepareBody(body []byte, uid, conversationID string) []byte {
-	body = PrepareBodyOptWithEffortsAndDefault(body, c.SanitizeFingerprints, nil, nil)
+func (c *Client) prepareBody(body []byte, uid, conversationID, realm string) []byte {
+	efforts, defaults := c.effortsSnapshot(realm)
+	body = PrepareBodyOptWithEffortsAndDefault(body, c.SanitizeFingerprints, efforts, defaults)
 	return InjectPromptCacheKey(body, uid, conversationID)
 }
 
@@ -115,7 +123,7 @@ func (c *Client) ChatStream(ctx context.Context, a *auth.Account, body []byte, c
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	prepared := c.prepareBody(body, a.UID, meta.ConversationID)
+	prepared := c.prepareBody(body, a.UID, meta.ConversationID, a.Realm())
 	if c.globalOn(a) {
 		prepared = ensureConsoleSystem(prepared)
 	}
@@ -253,6 +261,11 @@ func (c *Client) outboundBody(body []byte) ([]byte, string) {
 	if err := zw.Close(); err != nil {
 		return body, ""
 	}
+	// Compressing already-compressed content makes the body larger and looks
+	// less like the official client, which is what the channel check keys on.
+	if buf.Len() >= len(body) {
+		return body, ""
+	}
 	return buf.Bytes(), "gzip"
 }
 
@@ -264,10 +277,15 @@ func gzipUnsupported(status int, raw string) bool {
 	if status != http.StatusBadRequest {
 		return false
 	}
+	// This list is the one the previous gateway measured against real
+	// responses; do not widen it, a bare "parse" matches unrelated 400s and
+	// doubles upstream traffic on every error storm.
 	lower := []byte(toBeLower(raw))
 	for _, needle := range [][]byte{
-		[]byte("gzip"), []byte("compress"), []byte("unmarshal chat params failed"),
-		[]byte("11101"), []byte("parse"),
+		[]byte("unmarshal chat params failed"), []byte("invalid character"),
+		[]byte("cannot unmarshal"), []byte("unexpected end of json"),
+		[]byte("invalid json"), []byte("failed to decode"),
+		[]byte("content-encoding"), []byte("content encoding"), []byte("gzip"),
 	} {
 		if bytes.Contains(lower, needle) {
 			return true

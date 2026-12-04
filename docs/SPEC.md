@@ -88,9 +88,9 @@ Status: M0–M4 landed. Remaining known gaps are listed under "Known gaps".
 
 ## Known gaps
 
-- Effort downgrade (`reasoning_effort` clamping to what a model supports) is not
-  ported: the request is passed through unchanged. The static tables live in the
-  old tree if a model starts rejecting levels.
+- Effort downgrade uses the live catalogue: each model's accepted levels and
+  default come from the model refresh, per realm. Without a catalogue (first
+  start, upstream unreachable) the request passes through unchanged.
 - Prompt modes (`custom`/`append`) are not ported; the gateway sends the client
   system prompt through unchanged, with fingerprint sanitisation on top.
 - Activity report and cat-travel style tasks are not ported. Check-in and

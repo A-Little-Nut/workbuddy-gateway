@@ -66,6 +66,9 @@ func serve(configPath string) error {
 	if err != nil {
 		return err
 	}
+	if cfg.APIKey == "change-me" {
+		log.Printf("WARN: api_key is still the example value; the gateway is reachable with a guessable key")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -144,6 +147,11 @@ func serve(configPath string) error {
 			UI:          ui,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
+		// A client that stalls mid-body would otherwise hold an in-flight slot
+		// forever; SSE responses are unaffected because ReadTimeout only bounds
+		// reading the request.
+		ReadTimeout: 60 * time.Second,
+		IdleTimeout: 120 * time.Second,
 	}
 
 	// Persist pool state periodically so a crash costs at most one interval of

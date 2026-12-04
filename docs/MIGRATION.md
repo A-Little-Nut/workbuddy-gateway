@@ -2,10 +2,12 @@
 
 ## Credentials
 
-`auths/*.json` is read as-is: both the flat object and the plugin's nested
-`{"auth": {...}}` shape are accepted, unknown fields are ignored, and a file
-without `access_token` is reported and skipped rather than aborting the load.
-Copy the directory and the pool picks the accounts up within five seconds.
+`auths/*.json` is read as-is. Both shapes load — the plugin/login.sh nested
+`{"auth":{...},"account":{...}}` document and the flat CLI object — and both key
+spellings (`accessToken` and `access_token`) are accepted. Unknown fields are
+ignored on load and preserved on save, so a token refresh never drops
+`enterpriseId`, `proxy`, `weight` or a field a newer panel adds. Copy the
+directory and the pool picks the accounts up within five seconds.
 
 ## Configuration
 
@@ -25,9 +27,12 @@ The schema is smaller. Map the old keys as follows:
 | `upstream.client_version` | `upstream.client_version` |
 | `schedule.*_hours` | `tasks.hours.<kind>` |
 
-Not carried over on purpose: Upstash Redis mirroring, per-account egress
-routes, cost ledger and exploration, travel/school/night-cat tasks, request
-statistics. The web UI replaces the admin JSON endpoints.
+Not carried over on purpose: Upstash Redis mirroring, cost ledger and
+exploration, travel/school/night-cat tasks, request statistics. The web UI
+replaces the admin JSON endpoints. Per-account egress routes keep their field in
+the credential file and their transport hook in the client, but no configuration
+maps a route name to a proxy yet, so every request leaves through the process
+default.
 
 ## Accounts that must not run tasks
 

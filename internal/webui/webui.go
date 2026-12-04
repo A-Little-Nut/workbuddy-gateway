@@ -5,6 +5,7 @@
 package webui
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -14,6 +15,8 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
+	"log"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -57,6 +60,9 @@ type Server struct {
 	now    func() time.Time
 	assets http.Handler
 	logins *sync.Map
+
+	signinMu    sync.Mutex
+	signinFails map[string]*signinFail
 }
 
 const cookieName = "wb2api_session"
@@ -209,10 +215,14 @@ type page struct {
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, data page) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := s.tmpl.ExecuteTemplate(w, name, data); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	var buf bytes.Buffer
+	if err := s.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
+		log.Printf("ERR: [ui] template %s: %v", name, err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
 	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = buf.WriteTo(w)
 }
 
 func (s *Server) signinForm(w http.ResponseWriter, r *http.Request) {
@@ -228,9 +238,23 @@ func (s *Server) signinSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
+	ip := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(ip); err == nil {
+		ip = host
+	}
+	if wait := s.signinLockout(ip); wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		http.Error(w, "too many attempts, try again later", http.StatusTooManyRequests)
+		return
+	}
 	if !config.VerifyPassword(s.opts.PasswordHash, r.PostFormValue("password")) {
+		s.noteSigninFailure(ip)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
-		s.render(w, "signin", page{Title: "Sign in", Error: "Wrong password."})
+		var buf bytes.Buffer
+		if err := s.tmpl.ExecuteTemplate(&buf, "signin", page{Title: "Sign in", Error: "Wrong password."}); err == nil {
+			_, _ = buf.WriteTo(w)
+		}
 		return
 	}
 	value, sess := s.newSession()
@@ -240,6 +264,7 @@ func (s *Server) signinSubmit(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		Expires:  time.Unix(sess.expires, 0),
 		HttpOnly: true,
+		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
 		SameSite: http.SameSiteLaxMode,
 	})
 	http.Redirect(w, r, "/ui", http.StatusSeeOther)
@@ -355,5 +380,53 @@ func statusLabel(st pool.Status) string {
 		return "cooling"
 	default:
 		return "ready"
+	}
+}
+
+type signinFail struct {
+	count int
+	until time.Time
+}
+
+const (
+	signinFailLimit  = 5
+	signinLockoutTTL = 5 * time.Minute
+)
+
+// signinLockout returns the remaining lockout for an address.
+func (s *Server) signinLockout(ip string) time.Duration {
+	s.signinMu.Lock()
+	defer s.signinMu.Unlock()
+	f, ok := s.signinFails[ip]
+	if !ok {
+		return 0
+	}
+	if wait := f.until.Sub(s.now()); wait > 0 {
+		return wait
+	}
+	return 0
+}
+
+// noteSigninFailure counts a wrong password and locks the address after a few.
+// PBKDF2 is deliberately expensive, which makes it a good CPU amplifier for an
+// attacker unless guessing is bounded.
+func (s *Server) noteSigninFailure(ip string) {
+	s.signinMu.Lock()
+	defer s.signinMu.Unlock()
+	if s.signinFails == nil {
+		s.signinFails = map[string]*signinFail{}
+	}
+	f, ok := s.signinFails[ip]
+	// A fresh record has a zero `until`; comparing it against now would reset
+	// the counter on every attempt and the lockout would never be reached. Only
+	// an expired lockout starts a new window.
+	if !ok || (!f.until.IsZero() && s.now().After(f.until)) {
+		f = &signinFail{}
+		s.signinFails[ip] = f
+	}
+	f.count++
+	if f.count >= signinFailLimit {
+		f.count = 0
+		f.until = s.now().Add(signinLockoutTTL)
 	}
 }

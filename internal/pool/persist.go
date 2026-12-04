@@ -21,6 +21,7 @@ type stateEntry struct {
 	Reason        string `json:"reason,omitempty"`
 	Success       int64  `json:"success,omitempty"`
 	Errors        int64  `json:"errors,omitempty"`
+	AuthFails     int    `json:"auth_fails,omitempty"`
 }
 
 // LoadState restores runtime state. A missing file is not an error; a corrupt
@@ -54,6 +55,7 @@ func (p *Pool) LoadState(path string) error {
 		e.reason = se.Reason
 		e.success = se.Success
 		e.errors = se.Errors
+		e.authFails = se.AuthFails
 	}
 	return nil
 }
@@ -73,6 +75,7 @@ func (p *Pool) SaveState(path string) error {
 			Reason:        e.reason,
 			Success:       e.success,
 			Errors:        e.errors,
+			AuthFails:     e.authFails,
 		}
 	}
 	p.mu.RUnlock()
@@ -84,11 +87,29 @@ func (p *Pool) SaveState(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
+	// A fixed temp name races the periodic save against the shutdown save.
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	name := tmp.Name()
+	defer os.Remove(name)
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(append(raw, '\n')); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(name, path)
 }
 
 func toUnix(t time.Time) int64 {
