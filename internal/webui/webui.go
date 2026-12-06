@@ -82,9 +82,13 @@ type Options struct {
 	SessionTTL   time.Duration
 	// Secret signs session cookies. Generate once and keep it in data/.
 	Secret []byte
-	// OnSetup runs after the first-run setup form saves config.json so callers
-	// can refresh live runtime values like the /v1 API key without restarting.
+	// OnSetup runs after the first-run setup or settings form saves config.json
+	// so callers can refresh live runtime values like the /v1 API key without
+	// restarting.
 	OnSetup func(config.Config)
+	// OnAccountsChanged runs whenever an account is added or removed through
+	// the UI so the gateway can refresh its cached /v1/models list promptly.
+	OnAccountsChanged func()
 	// Now is overridable in tests.
 	Now func() time.Time
 }
@@ -152,6 +156,7 @@ func New(opts Options) (*Server, error) {
 		// The sampler runs every few minutes; without this the freshly added
 		// row would read zero until the next tick.
 		s.loadCredits(res.UID)
+		s.notifyAccountsChanged()
 	})
 	s.routes()
 	s.startSampler()
@@ -213,8 +218,9 @@ func (s *Server) routes() {
 	// six known views or a 404.
 	s.mux.HandleFunc("GET /ui/", s.root)
 	s.mux.HandleFunc("GET /ui/{view}", s.requireSession(s.viewPage))
-	// Model availability dialog: a Datastar GET that patches the modal body.
+	// Model availability dialog and manual catalogue refresh.
 	s.mux.HandleFunc("GET /ui/models/avail", s.requireSession(s.modelAvail))
+	s.mux.HandleFunc("POST /ui/models/refresh", s.requireSession(s.modelsRefresh))
 	// Tasks: run one kind now, and the (read-only) execution-settings dialog.
 	s.mux.HandleFunc("POST /ui/tasks/{key}/run", s.requireSession(s.taskRun))
 	s.mux.HandleFunc("GET /ui/tasks/{key}/config", s.requireSession(s.taskConfig))
@@ -232,6 +238,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/cooldown/clear", s.requireSession(s.clearCooldown))
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/priority", s.requireSession(s.setAccountPriority))
 	s.mux.HandleFunc("POST /ui/accounts/{uid}/credits", s.requireSession(s.refreshCredits))
+	s.mux.HandleFunc("POST /ui/accounts/{uid}/delete", s.requireSession(s.deleteAccount))
 	s.mux.HandleFunc("POST /ui/credits", s.requireSession(s.refreshAllCredits))
 	s.mux.HandleFunc("GET /ui/accounts/new", s.requireSession(s.addAccountForm))
 	s.mux.HandleFunc("POST /ui/accounts/new", s.requireSession(s.addAccountStart))
@@ -363,14 +370,19 @@ var views = map[string]view{
 	"settings": {title: "设置"},
 }
 
-// overviewStats is what the overview page can honestly show today. Check-in
-// and request counts have no data source yet and are rendered as an em dash.
+// overviewStats summarises the pool and, when Store is wired, today's check-ins
+// and API usage requests for the overview KPI strip.
 type overviewStats struct {
-	Total    int
-	Ready    int
-	Cooling  int
-	Disabled int
-	Credits  int64
+	Total         int
+	Ready         int
+	Cooling       int
+	Disabled      int
+	Credits       int64
+	HasStore      bool
+	CheckinOK     int
+	CheckinTotal  int
+	TodayRequests int64
+	TodayCredits  string
 }
 
 func overviewOf(accounts []pool.Status) overviewStats {
@@ -389,6 +401,97 @@ func overviewOf(accounts []pool.Status) overviewStats {
 	return st
 }
 
+func (s *Server) fillOverview(data *page, r *http.Request) {
+	accounts := s.opts.Pool.Snapshot()
+	data.Accounts = accounts
+	data.Overview = overviewOf(accounts)
+	data.Counts = s.opts.Pool.Counts()
+	data.APIBaseURL, data.APIKey = s.overviewAPIAccess(r)
+	if s.opts.Store == nil {
+		return
+	}
+	data.Overview.HasStore = true
+	today := startOfDay(s.now())
+	tomorrow := today.Add(24 * time.Hour)
+	if runs, err := s.opts.Store.Runs(0); err != nil {
+		log.Printf("ERR: [ui] overview runs: %v", err)
+	} else {
+		for _, run := range runs {
+			if run.Task != "checkin" || run.At.Before(today) || !run.At.Before(tomorrow) {
+				continue
+			}
+			data.Overview.CheckinTotal++
+			if run.OK {
+				data.Overview.CheckinOK++
+			}
+		}
+	}
+	if rows, err := s.opts.Store.UsageRows(store.UsageQuery{Since: today}); err != nil {
+		log.Printf("ERR: [ui] overview usage: %v", err)
+	} else {
+		var creditSum float64
+		var creditSeen int64
+		for _, row := range rows {
+			data.Overview.TodayRequests += row.Requests
+			creditSum += row.Credit
+			creditSeen += row.CreditSeen
+		}
+		switch {
+		case creditSeen > 0:
+			data.Overview.TodayCredits = fmt.Sprintf("已观测消耗 %s 积分", formatCredit(creditSum))
+		case data.Overview.TodayRequests > 0:
+			data.Overview.TodayCredits = "今日 API 调用次数"
+		default:
+			data.Overview.TodayCredits = "今日尚无 API 调用"
+		}
+	}
+}
+
+func (s *Server) overviewAPIAccess(r *http.Request) (string, string) {
+	cfg := s.configNow()
+	scheme := "http"
+	if r != nil && (r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")) {
+		scheme = "https"
+	}
+	host := ""
+	if r != nil {
+		host = strings.TrimSpace(r.Host)
+	}
+	if host == "" {
+		h, port, err := net.SplitHostPort(cfg.Listen)
+		if err != nil || port == "" {
+			host = "127.0.0.1:7863"
+		} else {
+			switch h {
+			case "", "0.0.0.0", "::", "[::]":
+				h = "127.0.0.1"
+			}
+			if strings.Contains(h, ":") && !strings.HasPrefix(h, "[") {
+				h = "[" + h + "]"
+			}
+			host = h + ":" + port
+		}
+	}
+	return scheme + "://" + host + "/v1", cfg.APIKey
+}
+
+func maskAPIKey(key string) string {
+	if key == "" {
+		return "未设置"
+	}
+	if len(key) <= 8 {
+		return strings.Repeat("•", len(key))
+	}
+	return key[:4] + "••••••" + key[len(key)-4:]
+}
+
+func (s *Server) notifyAccountsChanged() {
+	s.invalidateModels()
+	if s.opts.OnAccountsChanged != nil {
+		go s.opts.OnAccountsChanged()
+	}
+}
+
 type page struct {
 	Title       string
 	View        string
@@ -397,6 +500,8 @@ type page struct {
 	Error       string
 	Version     string
 	SetupAPIKey string
+	APIBaseURL  string
+	APIKey      string
 	Overview    overviewStats
 	Counts      pool.Counts
 	Accounts    []pool.Status
@@ -527,7 +632,9 @@ func (s *Server) viewPage(w http.ResponseWriter, r *http.Request) {
 	data := s.pageData(r, v.title)
 	data.View = name
 	switch name {
-	case "overview", "accounts":
+	case "overview":
+		s.fillOverview(&data, r)
+	case "accounts":
 		accounts := s.opts.Pool.Snapshot()
 		data.Accounts = accounts
 		data.Overview = overviewOf(accounts)
@@ -882,15 +989,23 @@ func (s *Server) patchAccounts(w http.ResponseWriter, r *http.Request, notice st
 // string, so callers never build script source themselves.
 func (s *Server) patchAccountsWithToast(w http.ResponseWriter, r *http.Request, notice, toast string) {
 	sess, _ := s.currentSession(r)
+	accounts := s.opts.Pool.Snapshot()
 	data := page{
 		CSRF:     sess.csrf,
 		Counts:   s.opts.Pool.Counts(),
-		Accounts: s.opts.Pool.Snapshot(),
+		Accounts: accounts,
+		Overview: overviewOf(accounts),
 		Error:    notice,
 	}
 	alert, err := fragment(AccountsAlert(data))
 	if err != nil {
 		log.Printf("ERR: [ui] render AccountsAlert: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	kpis, err := fragment(AccountsKPIs(data))
+	if err != nil {
+		log.Printf("ERR: [ui] render AccountsKPIs: %v", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -902,6 +1017,7 @@ func (s *Server) patchAccountsWithToast(w http.ResponseWriter, r *http.Request, 
 	}
 	sse := newSSE(w)
 	sse.mergeFragments("#accounts-alert", "outer", alert)
+	sse.mergeFragments("#accounts-kpis", "outer", kpis)
 	sse.mergeFragments("#accounts-table", "outer", table)
 	if toast != "" {
 		sse.executeScript("window.wbToast(" + strconv.Quote(toast) + ");")

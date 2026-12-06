@@ -27,8 +27,17 @@ templ overviewContent(d page) {
 			</div>
 			<div class="uk-card uk-card-default uk-card-body">
 				<div class="kpi-label">今日签到</div>
-				<div class="kpi-value t-dim" data-kpi="checkin">—</div>
-				<div class="kpi-sub">数据源未接入</div>
+				if d.Overview.HasStore {
+					<div class="kpi-value" data-kpi="checkin">{ d.Overview.CheckinOK } / { d.Overview.CheckinTotal }</div>
+					if d.Overview.CheckinTotal > 0 {
+						<div class="kpi-sub">成功 { d.Overview.CheckinOK } · 失败 { d.Overview.CheckinTotal - d.Overview.CheckinOK }</div>
+					} else {
+						<div class="kpi-sub">今日尚无签到记录</div>
+					}
+				} else {
+					<div class="kpi-value t-dim" data-kpi="checkin">—</div>
+					<div class="kpi-sub">数据源未接入</div>
+				}
 			</div>
 			<div class="uk-card uk-card-default uk-card-body">
 				<div class="kpi-label">可用积分</div>
@@ -37,8 +46,45 @@ templ overviewContent(d page) {
 			</div>
 			<div class="uk-card uk-card-default uk-card-body">
 				<div class="kpi-label">今日请求</div>
-				<div class="kpi-value t-dim" data-kpi="requests">—</div>
-				<div class="kpi-sub">数据源未接入</div>
+				if d.Overview.HasStore {
+					<div class="kpi-value" data-kpi="requests">{ formatAmount(d.Overview.TodayRequests) }</div>
+					<div class="kpi-sub">{ d.Overview.TodayCredits }</div>
+				} else {
+					<div class="kpi-value t-dim" data-kpi="requests">—</div>
+					<div class="kpi-sub">数据源未接入</div>
+				}
+			</div>
+		</div>
+
+		<div class="uk-card uk-card-default section-gap">
+			<div class="uk-card-body">
+				<div class="card-head">
+					<div class="card-title">API 接入信息</div>
+					<span class="uk-badge uk-badge-secondary">OpenAI 兼容</span>
+				</div>
+				<div class="api-access-grid">
+					<div class="api-access-item">
+						<span class="field-label">Base URL</span>
+						<div class="api-access-row">
+							<code id="api-base-url" class="api-access-code mono" title={ d.APIBaseURL }>{ d.APIBaseURL }</code>
+							<button type="button" class="uk-btn uk-btn-default uk-btn-sm uk-btn-icon" uk-tooltip="title: 复制 Base URL; pos: top" aria-label="复制 Base URL" onclick="wbCopyText('api-base-url', 'Base URL 已复制到剪贴板')">
+								<uk-icon icon="copy" width="15" height="15" stroke-width="1.8"></uk-icon>
+							</button>
+						</div>
+					</div>
+					<div class="api-access-item">
+						<span class="field-label">API 密钥</span>
+						<div class="api-access-row">
+							<code id="api-key-display" class="api-access-code mono" data-masked={ maskAPIKey(d.APIKey) } data-raw={ d.APIKey } data-shown="0">{ maskAPIKey(d.APIKey) }</code>
+							<button type="button" class="uk-btn uk-btn-default uk-btn-sm uk-btn-icon" uk-tooltip="title: 显示或隐藏 API 密钥; pos: top" aria-label="显示 API 密钥" disabled?={ d.APIKey == "" } onclick="wbToggleAPIKey(this)">
+								<uk-icon icon="eye" width="15" height="15" stroke-width="1.8"></uk-icon>
+							</button>
+							<button type="button" class="uk-btn uk-btn-default uk-btn-sm uk-btn-icon" uk-tooltip="title: 复制 API 密钥; pos: top" aria-label="复制 API 密钥" disabled?={ d.APIKey == "" } onclick="wbCopyDataset('api-key-display', 'raw', 'API 密钥已复制到剪贴板')">
+								<uk-icon icon="copy" width="15" height="15" stroke-width="1.8"></uk-icon>
+							</button>
+						</div>
+					</div>
+				</div>
 			</div>
 		</div>
 

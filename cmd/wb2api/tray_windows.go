@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -106,6 +107,7 @@ const (
 	cmdOpenDir = 1002
 	cmdOpenLog = 1003
 	cmdExit    = 1004
+	cmdRestart = 1005
 
 	trayIconID  = 1
 	maxLogBytes = 5 * 1024 * 1024
@@ -179,6 +181,7 @@ type trayApp struct {
 	url           string
 	listen        string
 	shuttingDown  bool
+	restarting    bool
 	trayAdded     bool
 	serveErr      error
 	lastBrowserAt time.Time
@@ -194,7 +197,11 @@ func runApp(configPath string, noOpen bool) error {
 
 	hMutex, exists, err := createSingleInstanceMutex(singleInstanceMutexName(wd))
 	if err == nil && hMutex != 0 {
-		defer procCloseHandle.Call(hMutex)
+		defer func() {
+			if hMutex != 0 {
+				procCloseHandle.Call(hMutex)
+			}
+		}()
 	}
 	if exists {
 		if !noOpen {
@@ -313,9 +320,32 @@ func runApp(configPath string, noOpen bool) error {
 	app.deleteTrayIcon()
 
 	app.mu.Lock()
+	restarting := app.restarting
 	srvErr := app.serveErr
 	shuttingDown := app.shuttingDown
 	app.mu.Unlock()
+
+	if restarting {
+		select {
+		case <-app.serverDone:
+		case <-time.After(5 * time.Second):
+		}
+		if hMutex != 0 {
+			procCloseHandle.Call(hMutex)
+			hMutex = 0
+		}
+		if exe, exeErr := os.Executable(); exeErr != nil {
+			showErrorBox("重启网关失败: " + exeErr.Error())
+		} else {
+			cmd := exec.Command(exe, os.Args[1:]...)
+			cmd.Dir = wd
+			if startErr := cmd.Start(); startErr != nil {
+				showErrorBox("重启网关失败: " + startErr.Error())
+			}
+		}
+		return nil
+	}
+
 	if srvErr != nil && !shuttingDown {
 		return srvErr
 	}
@@ -487,6 +517,7 @@ func (a *trayApp) showContextMenu() {
 	appendMenuStr(hMenu, cmdOpenDir, "打开网关目录")
 	appendMenuStr(hMenu, cmdOpenLog, "查看运行日志")
 	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
+	appendMenuStr(hMenu, cmdRestart, "重启网关")
 	appendMenuStr(hMenu, cmdExit, "退出")
 	procSetMenuDefaultItem.Call(hMenu, cmdOpenUI, 0)
 
@@ -516,13 +547,26 @@ func (a *trayApp) showContextMenu() {
 		} else {
 			openShellTarget(filepath.Dir(a.logPath))
 		}
+	case cmdRestart:
+		a.beginRestart()
 	case cmdExit:
 		a.beginShutdown()
 	}
 }
 
+func (a *trayApp) beginRestart() {
+	a.shutdownWithTip(true, "WorkBuddy 网关 (正在重启...)")
+}
+
 func (a *trayApp) beginShutdown() {
+	a.shutdownWithTip(false, "WorkBuddy 网关 (正在退出...)")
+}
+
+func (a *trayApp) shutdownWithTip(restart bool, tip string) {
 	a.mu.Lock()
+	if restart {
+		a.restarting = true
+	}
 	if a.shuttingDown {
 		a.mu.Unlock()
 		return
@@ -530,7 +574,7 @@ func (a *trayApp) beginShutdown() {
 	a.shuttingDown = true
 	a.mu.Unlock()
 
-	a.updateTrayTipAndBalloon("WorkBuddy 网关 (正在退出...)", "", "")
+	a.updateTrayTipAndBalloon(tip, "", "")
 	a.cancel()
 
 	time.AfterFunc(5*time.Second, func() {

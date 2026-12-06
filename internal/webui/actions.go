@@ -4,6 +4,8 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/accountlogin"
 	"git.nite07.com/nite/workbuddy-gateway/internal/auth"
+	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
 )
 
 // refreshCredits asks upstream for one account's balance and records it.
@@ -93,6 +96,61 @@ func (s *Server) refreshAllCredits(w http.ResponseWriter, r *http.Request) {
 func (s *Server) loadAccounts() []*auth.Account {
 	accounts, _ := auth.LoadDir(s.opts.AuthDir)
 	return accounts
+}
+
+func accountDisplayName(st pool.Status) string {
+	if st.Nickname != "" {
+		return st.Nickname
+	}
+	return st.UID
+}
+
+// deleteAccount removes an account credential file from AuthDir, syncs the
+// pool, and triggers model cache invalidation/refresh.
+func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) {
+	if !s.checkCSRF(r) {
+		http.Error(w, "bad csrf token", http.StatusForbidden)
+		return
+	}
+	uid := r.PathValue("uid")
+	if _, ok := s.accountStatus(uid); !ok {
+		http.NotFound(w, r)
+		return
+	}
+	notice := ""
+	acct := s.accountByUID(uid)
+	switch {
+	case s.opts.AuthDir == "":
+		notice = "未配置账号目录，无法删除凭据文件。"
+	case acct == nil || acct.Path == "":
+		notice = "找不到这个账号的凭据文件，无法删除。"
+	default:
+		baseAbs, baseErr := filepath.Abs(s.opts.AuthDir)
+		fileAbs, fileErr := filepath.Abs(acct.Path)
+		rel, relErr := filepath.Rel(baseAbs, fileAbs)
+		if baseErr != nil || fileErr != nil || relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			notice = "账号凭据路径超出账号目录范围，拒绝删除。"
+		} else if err := os.Remove(fileAbs); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("WARN: [ui] delete account uid=%s: %v", uid, err)
+			notice = "删除账号失败：" + err.Error()
+		} else {
+			s.syncPool()
+			s.notifyAccountsChanged()
+		}
+	}
+	if wantsDatastar(r) {
+		toast := "账号已删除。"
+		if notice != "" {
+			toast = "删除失败：" + notice
+		}
+		s.patchAccountsWithToast(w, r, notice, toast)
+		return
+	}
+	if notice != "" {
+		http.Error(w, notice, http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/ui/accounts", http.StatusSeeOther)
 }
 
 // The four values the status fragments branch on. They are the registry's

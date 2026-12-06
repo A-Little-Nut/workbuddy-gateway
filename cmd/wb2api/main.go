@@ -154,7 +154,7 @@ func serveContext(ctx context.Context, configPath string, onReady func(config.Co
 	}
 
 	up := newUpstreamClient(cfg)
-	models := &modelStore{}
+	models := newModelStore()
 	go refreshModels(ctx, models, p, up, 30*time.Minute)
 
 	var sched *tasks.Scheduler
@@ -208,6 +208,7 @@ func serveContext(ctx context.Context, configPath string, onReady func(config.Co
 				k := updated.APIKey
 				liveAPIKey.Store(&k)
 			},
+			OnAccountsChanged: models.requestRefresh,
 		})
 		if err != nil {
 			return fmt.Errorf("web ui: %w", err)

@@ -56,6 +56,27 @@ templ accountsContent(d page) {
 			</div>
 		</dialog>
 
+		<dialog id="delete-account" class="ui-dialog" aria-labelledby="delete-account-title">
+			<div class="dlg">
+				<div class="uk-modal-dialog">
+					<div class="uk-modal-header">
+						<div class="uk-modal-title" id="delete-account-title">删除账号</div>
+						<button type="button" class="uk-btn uk-btn-ghost uk-btn-sm uk-btn-icon" aria-label="关闭" onclick="wbCloseDeleteAccount()">
+							<uk-icon icon="x" width="15" height="15" stroke-width="1.8"></uk-icon>
+						</button>
+					</div>
+					<div class="uk-modal-body">
+						<p style="margin:0 0 .5rem">确认删除账号 <b id="delete-account-name"></b>（<code id="delete-account-uid" class="mono"></code>）？</p>
+						<p class="cell-sub" style="margin:0">删除后将移除本地凭据文件并从账号池移除，此操作不可撤销。</p>
+						<div class="acct-foot">
+							<button type="button" class="uk-btn uk-btn-ghost uk-btn-sm" onclick="wbCloseDeleteAccount()">取消</button>
+							<button type="button" class="uk-btn uk-btn-destructive uk-btn-sm" onclick="wbConfirmDeleteAccount()">确认删除</button>
+						</div>
+					</div>
+				</div>
+			</div>
+		</dialog>
+
 	</section>
 }
 
@@ -177,6 +198,10 @@ templ AccountsTable(d page) {
 												<uk-icon icon="log-in" width="15" height="15" stroke-width="1.8"></uk-icon>
 											</button>
 										}
+										<button type="button" id={ "del-go-" + st.UID } hidden data-on-click={ "@post('/ui/accounts/" + st.UID + "/delete', {contentType: 'form', selector: '#accounts-csrf'})" }></button>
+										<button type="button" class="uk-btn uk-btn-destructive uk-btn-xs uk-btn-icon" uk-tooltip="title: 删除账号; pos: top" aria-label={ "删除账号 " + st.UID } data-uid={ st.UID } data-name={ accountDisplayName(st) } onclick="wbAskDeleteAccount(this)">
+											<uk-icon icon="trash-2" width="15" height="15" stroke-width="1.8"></uk-icon>
+										</button>
 									</div>
 								</td>
 							</tr>

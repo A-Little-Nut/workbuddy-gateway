@@ -13,6 +13,7 @@ import (
 	"git.nite07.com/nite/workbuddy-gateway/internal/auth"
 	"git.nite07.com/nite/workbuddy-gateway/internal/config"
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
+	"git.nite07.com/nite/workbuddy-gateway/internal/store"
 )
 
 // decodeHTML returns the markup with its entities decoded. templ escapes the
@@ -416,5 +417,77 @@ func TestDisableActionStillWorks(t *testing.T) {
 	}
 	if st := p.Snapshot()[0]; !st.ManualDisabled {
 		t.Fatalf("account not disabled: %+v", st)
+	}
+}
+
+func TestOverviewShowsTodayStatsAndAPIAccess(t *testing.T) {
+	p := pool.New(pool.Options{})
+	p.Sync([]*auth.Account{{UID: "acc-1", Nickname: "Primary"}})
+
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 10, 0, 0, 0, now.Location())
+	if err := st.AppendRuns([]store.Run{
+		{At: today, Task: "checkin", Account: "acc-1", OK: true, Delta: 800},
+		{At: today.Add(time.Minute), Task: "checkin", Account: "acc-2", OK: false, Detail: "failed"},
+		{At: today.Add(2 * time.Minute), Task: "activity", Account: "acc-1", OK: true},
+		{At: today.AddDate(0, 0, -1), Task: "checkin", Account: "acc-1", OK: true, Delta: 800},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordUsage(store.UsageObservation{
+		At: today, Model: "deepseek-v4.1-flash", Account: "acc-1",
+		PromptTokens: 100, CompletionTokens: 50, Credit: 0.35, HasCredit: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	hash, err := config.HashPassword("secret-pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.Listen = "127.0.0.1:7863"
+	cfg.APIKey = "wb-abcdef1234567890"
+	s, err := New(Options{
+		Pool:         p,
+		Store:        st,
+		Config:       cfg,
+		PasswordHash: hash,
+		SessionTTL:   time.Hour,
+		Secret:       []byte("0123456789abcdef0123456789abcdef"),
+		Now:          func() time.Time { return today.Add(time.Hour) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	cookie := login(t, s)
+	req := httptest.NewRequest(http.MethodGet, "/ui/overview", nil)
+	req.Host = "127.0.0.1:7863"
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("overview status = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`data-kpi="checkin">1 / 2<`,
+		"成功 1 · 失败 1",
+		`data-kpi="requests">1<`,
+		"已观测消耗 0.35 积分",
+		"API 接入信息",
+		"http://127.0.0.1:7863/v1",
+		`data-raw="wb-abcdef1234567890"`,
+		"wb-a••••••7890",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("overview missing %q", want)
+		}
 	}
 }

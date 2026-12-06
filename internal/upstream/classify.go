@@ -231,6 +231,10 @@ var invalidImageRule = errorRule{kind: ErrImageInvalid, mode: matchFold, pattern
 // 网络层/解析层错误不在此识别（见 IsAlreadyCheckin）。
 var alreadyCheckinRule = errorRule{mode: matchFold, patterns: []string{"已签到", "already"}}
 
+// checkinInactiveRule 识别上游签到活动当前未开启或已过期（实测 code=10001
+// "签到活动未开启或已过期"）。与"今天已签到"不同，活动未开启不会发放积分。
+var checkinInactiveRule = errorRule{mode: matchFold, patterns: []string{"活动未开启", "活动已过期", "活动已结束", "未开启或已过期"}}
+
 // accountFaultRule 账号级授权/配额故障关键词（大小写不敏感子串匹配）。
 //
 // 定位：这类错误是**账号本身状态**决定的本机故障，不是请求格式、不是临时限流、

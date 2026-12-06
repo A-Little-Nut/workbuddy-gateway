@@ -369,6 +369,49 @@ func TestSettingsSaveWritesFileAndReloads(t *testing.T) {
 	if s.configNow().Listen != "127.0.0.1:19000" {
 		t.Fatalf("in-memory config was not updated: %q", s.configNow().Listen)
 	}
+
+	// The updated admin password must take effect immediately for subsequent
+	// logins without restarting the process.
+	loginReq := httptest.NewRequest(http.MethodPost, "/ui/login", strings.NewReader(url.Values{"password": {"new-pw"}}.Encode()))
+	loginReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginRec := httptest.NewRecorder()
+	s.ServeHTTP(loginRec, loginReq)
+	if loginRec.Code != http.StatusSeeOther {
+		t.Fatalf("login with updated password status = %d, want 303", loginRec.Code)
+	}
+}
+
+func TestSettingsSaveFiresOnSetupForAPIKeyHotReload(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/config.json"
+	cfg := config.Default()
+	cfg.APIKey = "wb-old-key"
+	cfg.UI.Enabled = true
+	hash, err := config.HashPassword("secret-pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.UI.PasswordHash = hash
+	if err := config.Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	var gotUpdated config.Config
+	s := newPageServer(t, pool.New(pool.Options{}), Options{
+		Config:     cfg,
+		ConfigPath: path,
+		AuthDir:    dir,
+		OnSetup:    func(c config.Config) { gotUpdated = c },
+	})
+	cookie := login(t, s)
+	sess, _ := s.parseSession(cookie.Value)
+
+	form := settingsFormOf(t, cfg, sess.csrf)
+	form.Set("api_key", "wb-new-hot-key")
+	rec := postSettingsForm(t, s, cookie, "/ui/settings", form)
+	assertSSEResponse(t, rec)
+	if gotUpdated.APIKey != "wb-new-hot-key" {
+		t.Fatalf("OnSetup api_key = %q, want wb-new-hot-key", gotUpdated.APIKey)
+	}
 }
 
 // The fingerprint block is part of the upstream card: the switch, the two

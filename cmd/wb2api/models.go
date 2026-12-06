@@ -13,7 +13,22 @@ import (
 // modelStore holds the last catalogue fetched from upstream. A failed refresh
 // keeps the previous list: an empty model list breaks channel sync in new-api.
 type modelStore struct {
-	list atomic.Pointer[[]upstream.ModelInfo]
+	list      atomic.Pointer[[]upstream.ModelInfo]
+	refreshCh chan struct{}
+}
+
+func newModelStore() *modelStore {
+	return &modelStore{refreshCh: make(chan struct{}, 1)}
+}
+
+func (m *modelStore) requestRefresh() {
+	if m == nil || m.refreshCh == nil {
+		return
+	}
+	select {
+	case m.refreshCh <- struct{}{}:
+	default:
+	}
 }
 
 func (m *modelStore) get() []upstream.ModelInfo {
@@ -28,7 +43,7 @@ func (m *modelStore) set(models []upstream.ModelInfo) {
 }
 
 // refreshModels fetches the catalogue using whatever account is free, every
-// interval until ctx ends.
+// interval or when an explicit refresh is requested until ctx ends.
 func refreshModels(ctx context.Context, store *modelStore, p *pool.Pool, up *upstream.Client, interval time.Duration) {
 	fetch := func() {
 		acct, release, err := p.Acquire()
@@ -52,6 +67,8 @@ func refreshModels(ctx context.Context, store *modelStore, p *pool.Pool, up *ups
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			fetch()
+		case <-store.refreshCh:
 			fetch()
 		}
 	}

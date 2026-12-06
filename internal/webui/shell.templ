@@ -351,6 +351,11 @@ body[data-view="login"] main{padding:0}
 .tasks-alert-slot:empty{display:none}
 .tasks-alert-slot .uk-alert{margin-bottom:1rem}
 .tasks-hint{display:flex;align-items:center;gap:.35rem;font-size:.75rem;color:hsl(var(--muted-foreground))}
+/* 总览页：API 接入信息卡 */
+.api-access-grid{display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr))}
+.api-access-item{display:flex;flex-direction:column;gap:.35rem;min-width:0}
+.api-access-row{display:flex;align-items:center;gap:.4rem;min-width:0}
+.api-access-code{flex:1;min-width:0;padding:.45rem .65rem;border-radius:var(--radius-sm);background:hsl(var(--muted));border:1px solid hsl(var(--border));font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* ───────────────────────── 响应式 ───────────────────────── */
 @media (max-width:1023px){
@@ -364,7 +369,7 @@ body[data-view="login"] main{padding:0}
   main{padding:1.1rem 1rem 2rem}
   .topbar{padding:0 .85rem}
   .kpi-grid,.kpi-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .tasks-grid,.tasks-grid-2{grid-template-columns:minmax(0,1fr)}
+  .tasks-grid,.tasks-grid-2,.api-access-grid{grid-template-columns:minmax(0,1fr)}
   .acct-dialog .uk-modal-dialog{width:100%}
 }
 @media (max-width:560px){
@@ -535,9 +540,72 @@ body[data-view="login"] main{padding:0}
 	    };
 	  }
 	  bindDialog("add-account", "wbShowAdd", "wbCloseAdd");
+	  bindDialog("delete-account", "wbShowDeleteAccount", "wbCloseDeleteAccount");
 	  bindDialog("model-avail", "wbShowAvail", "wbCloseAvail");
 	  bindDialog("task-config", "wbShowTaskConfig", "wbCloseTaskConfig");
 	  bindDialog("settings-prompt", "wbShowSettingsPrompt", "wbCloseSettingsPrompt");
+	  window.wbCopy = function (text, toastMsg) {
+	    if (!text) return;
+	    var done = function (ok) {
+	      if (window.wbToast) window.wbToast(ok ? toastMsg : "复制失败，请手动选中复制。");
+	    };
+	    if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+	      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+	      return;
+	    }
+	    try {
+	      var ta = document.createElement("textarea");
+	      ta.value = text;
+	      ta.setAttribute("readonly", "");
+	      ta.style.position = "fixed";
+	      ta.style.opacity = "0";
+	      document.body.appendChild(ta);
+	      ta.select();
+	      var ok = document.execCommand("copy");
+	      ta.remove();
+	      done(ok);
+	    } catch (e) {
+	      done(false);
+	    }
+	  };
+	  window.wbCopyText = function (id, toastMsg) {
+	    var el = document.getElementById(id);
+	    if (el) window.wbCopy((el.textContent || "").trim(), toastMsg);
+	  };
+	  window.wbCopyDataset = function (id, key, toastMsg) {
+	    var el = document.getElementById(id);
+	    if (el && el.dataset) window.wbCopy(el.dataset[key] || "", toastMsg);
+	  };
+	  window.wbToggleAPIKey = function (btn) {
+	    var el = document.getElementById("api-key-display");
+	    if (!el || !el.dataset || !el.dataset.raw) return;
+	    var shown = el.dataset.shown === "1";
+	    el.dataset.shown = shown ? "0" : "1";
+	    el.textContent = shown ? (el.dataset.masked || "") : el.dataset.raw;
+	    var ico = btn ? btn.querySelector("uk-icon") : null;
+	    if (ico) ico.setAttribute("icon", shown ? "eye" : "eye-off");
+	    if (btn) btn.setAttribute("aria-label", shown ? "显示 API 密钥" : "隐藏 API 密钥");
+	  };
+	  window.wbAskDeleteAccount = function (btn) {
+	    var dlg = document.getElementById("delete-account");
+	    if (!dlg || !btn) return;
+	    var uid = btn.getAttribute("data-uid") || "";
+	    var name = btn.getAttribute("data-name") || uid;
+	    dlg.dataset.uid = uid;
+	    var nameEl = document.getElementById("delete-account-name");
+	    var uidEl = document.getElementById("delete-account-uid");
+	    if (nameEl) nameEl.textContent = name;
+	    if (uidEl) uidEl.textContent = uid;
+	    if (window.wbShowDeleteAccount) window.wbShowDeleteAccount();
+	  };
+	  window.wbConfirmDeleteAccount = function () {
+	    var dlg = document.getElementById("delete-account");
+	    var uid = dlg && dlg.dataset ? dlg.dataset.uid : "";
+	    if (window.wbCloseDeleteAccount) window.wbCloseDeleteAccount();
+	    if (!uid) return;
+	    var trigger = document.getElementById("del-go-" + uid);
+	    if (trigger) trigger.click();
+	  };
 	  /* Settings chip editor. The listeners are delegated from the document so
 	     they keep working after a save replaces the form and after a partial
 	     navigation replaces the page. */

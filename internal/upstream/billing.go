@@ -212,3 +212,13 @@ func IsAlreadyCheckin(err error) bool {
 	}
 	return alreadyCheckinRule.hit(ue.Msg, strings.ToLower(ue.Msg))
 }
+
+// IsCheckinInactive reports whether err means the upstream daily check-in
+// campaign is not open or has expired (e.g. code=10001 "签到活动未开启或已过期").
+func IsCheckinInactive(err error) bool {
+	var ue *Error
+	if !errors.As(err, &ue) {
+		return false
+	}
+	return checkinInactiveRule.hit(ue.Msg, strings.ToLower(ue.Msg))
+}

@@ -12,6 +12,7 @@ templ ModelsPage(d page) {
 // modelsContent is the page body inside the shell's <main>.
 templ modelsContent(d page) {
 	<section class="page active" data-page="models" data-signals="{q: ''}">
+		<form id="models-csrf" hidden><input type="hidden" name="csrf" value={ d.CSRF }/></form>
 		<div class="page-head">
 			<div>
 				<h1>模型</h1>
@@ -19,6 +20,10 @@ templ modelsContent(d page) {
 			</div>
 			<div class="page-actions">
 				<input class="uk-input uk-form-small" type="search" style="width:14rem" placeholder="搜索模型" aria-label="搜索模型" data-bind="q"/>
+				<button type="button" class="uk-btn uk-btn-default uk-btn-sm" aria-label="刷新目录" data-on-click="@post('/ui/models/refresh', {contentType: 'form', selector: '#models-csrf'})">
+					<uk-icon icon="refresh-cw" width="15" height="15" stroke-width="1.8"></uk-icon>
+					刷新目录
+				</button>
 			</div>
 		</div>
 

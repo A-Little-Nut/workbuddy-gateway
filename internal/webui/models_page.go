@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -198,6 +199,50 @@ func (s *Server) cachedModelMatrix() *upstream.ModelMatrixResult {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.result
+}
+
+// invalidateModels clears the cached matrix so the next /ui/models view fetches
+// fresh data from upstream.
+func (s *Server) invalidateModels() {
+	c := &s.models
+	c.mu.Lock()
+	c.result = nil
+	c.fetched = time.Time{}
+	c.err = nil
+	c.mu.Unlock()
+}
+
+// modelsRefresh invalidates the cache, triggers an upstream gateway catalogue
+// refresh if wired, and patches the models view.
+func (s *Server) modelsRefresh(w http.ResponseWriter, r *http.Request) {
+	if !s.checkCSRF(r) {
+		http.Error(w, "bad csrf token", http.StatusForbidden)
+		return
+	}
+	s.invalidateModels()
+	if s.opts.OnAccountsChanged != nil {
+		go s.opts.OnAccountsChanged()
+	}
+	data := s.pageData(r, "模型")
+	data.View = "models"
+	s.fillModels(r.Context(), &data)
+	if !wantsDatastar(r) {
+		http.Redirect(w, r, "/ui/models", http.StatusSeeOther)
+		return
+	}
+	frag, err := fragment(modelsContent(data))
+	if err != nil {
+		log.Printf("ERR: [ui] render modelsContent: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	toast := "模型目录已刷新。"
+	if data.ModelNotice != "" {
+		toast = data.ModelNotice
+	}
+	sse := newSSE(w)
+	sse.mergeFragments("#main", "inner", frag)
+	sse.executeScript("window.wbToast(" + strconv.Quote(toast) + ");")
 }
 
 // modelAvail serves the availability dialog for one model as a Datastar patch.

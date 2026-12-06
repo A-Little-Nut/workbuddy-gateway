@@ -1,0 +1,4 @@
+*.templ text eol=lf
+*_templ.go text eol=lf
+*.sh text eol=lf
+Makefile text eol=lf

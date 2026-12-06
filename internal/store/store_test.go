@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -34,8 +35,10 @@ func TestOpenCreatesDirectoryAndReadsEmptyHistory(t *testing.T) {
 	if !info.IsDir() {
 		t.Fatalf("%s is not a directory", dir)
 	}
-	if perm := info.Mode().Perm(); perm != 0o700 {
-		t.Fatalf("dir perm = %04o, want 0700", perm)
+	if runtime.GOOS != "windows" {
+		if perm := info.Mode().Perm(); perm != 0o700 {
+			t.Fatalf("dir perm = %04o, want 0700", perm)
+		}
 	}
 
 	samples, err := s.Samples("", time.Time{})
@@ -451,8 +454,10 @@ func TestFileContentsAndPermissions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("stat %s: %v", name, err)
 		}
-		if perm := info.Mode().Perm(); perm != 0o600 {
-			t.Fatalf("%s perm = %04o, want 0600", name, perm)
+		if runtime.GOOS != "windows" {
+			if perm := info.Mode().Perm(); perm != 0o600 {
+				t.Fatalf("%s perm = %04o, want 0600", name, perm)
+			}
 		}
 	}
 

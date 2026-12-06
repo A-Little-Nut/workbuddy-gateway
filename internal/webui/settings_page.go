@@ -541,6 +541,7 @@ func (s *Server) configNow() config.Config {
 func (s *Server) setConfig(cfg config.Config) {
 	s.cfgMu.Lock()
 	s.opts.Config = cfg
+	s.opts.PasswordHash = cfg.UI.PasswordHash
 	s.cfgMu.Unlock()
 }
 
@@ -948,7 +949,10 @@ func (s *Server) settingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.setConfig(cfg)
-	notice := fmt.Sprintf("已写入配置文件 %s。重启后生效：账号池、上游客户端与限流器都在启动时构造，保存不会热更新运行中的组件。",
+	if s.opts.OnSetup != nil {
+		s.opts.OnSetup(cfg)
+	}
+	notice := fmt.Sprintf("已写入配置文件 %s。API 密钥与管理密码已立即生效；其余项重启后生效（账号池、上游客户端与限流器在启动时构造，不会热更新）。",
 		s.opts.ConfigPath)
 	page := s.settingsPage(r, cfg, notice, "")
 	if !wantsDatastar(r) {

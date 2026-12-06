@@ -246,3 +246,49 @@ func TestHoursSorted(t *testing.T) {
 		t.Fatalf("unscheduled kind returned %v", got)
 	}
 }
+
+func TestCheckinInactiveRecordsFriendlyReason(t *testing.T) {
+	scriptDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(scriptDir, "checkin.js"), []byte(checkinScript), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	authDir := t.TempDir()
+	writeAccountFile(t, authDir, "acc-1")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v2/billing/meter/daily-checkin":
+			_, _ = w.Write([]byte(`{"code":10001,"msg":"签到活动未开启或已过期"}`))
+		case "/v2/billing/meter/get-user-resource":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"Response":{"Data":{"Accounts":[{"CapacitySize":100,"CapacityRemain":50,"CapacityUsed":50}]}}}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	up := upstream.New()
+	up.BillingBaseCN = srv.URL
+	p := pool.New(pool.Options{})
+	p.Sync([]*auth.Account{{UID: "acc-1", AccessToken: "tok-acc-1"}})
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(Options{Dir: scriptDir, AuthDir: authDir, Pool: p, Upstream: up, Store: st, Now: time.Now})
+	sum, err := s.RunKind(context.Background(), "checkin")
+	if err != nil {
+		t.Fatalf("RunKind: %v", err)
+	}
+	if sum.Failed != 1 || sum.OK != 0 {
+		t.Fatalf("summary = %+v, want 1 failed", sum)
+	}
+	runs, err := st.Runs(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 || runs[0].OK || runs[0].Detail != "签到活动未开启或已过期" {
+		t.Fatalf("runs = %+v, want detail 签到活动未开启或已过期", runs)
+	}
+}

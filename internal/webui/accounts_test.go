@@ -554,6 +554,7 @@ func TestUnknownAccountIs404(t *testing.T) {
 		"/ui/accounts/nope/cooldown/clear",
 		"/ui/accounts/nope/priority",
 		"/ui/accounts/nope/credits",
+		"/ui/accounts/nope/delete",
 	} {
 		rec := postDatastar(t, s, cookie, path, url.Values{"csrf": {sess.csrf}})
 		if rec.Code != http.StatusNotFound {
@@ -782,4 +783,53 @@ func TestAddAccountStatusExpired(t *testing.T) {
 	if !strings.Contains(frag, "重新开始") {
 		t.Fatalf("expired state offers no restart: %s", frag)
 	}
+}
+
+func TestDeleteAccountRemovesCredentialAndSyncsPool(t *testing.T) {
+	authDir := t.TempDir()
+	writeAccountFile(t, authDir, "acc-1", "猫猫头", auth.RealmCN)
+	writeAccountFile(t, authDir, "acc-2", "work-2", auth.RealmCN)
+	p := syncPool(t, authDir)
+
+	changed := 0
+	hash, err := config.HashPassword("secret-pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Options{
+		Pool:              p,
+		AuthDir:           authDir,
+		PasswordHash:      hash,
+		SessionTTL:        time.Hour,
+		Secret:            []byte("0123456789abcdef0123456789abcdef"),
+		OnAccountsChanged: func() { changed++ },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	cookie := login(t, s)
+	sess, _ := s.parseSession(cookie.Value)
+
+	rec := postDatastar(t, s, cookie, "/ui/accounts/acc-1/delete", url.Values{"csrf": {sess.csrf}})
+	events := assertSSEResponse(t, rec)
+	kpis := patchFor(t, events, "#accounts-kpis").fields["fragments"]
+	if !strings.Contains(kpis, `data-kpi="accounts">1<`) {
+		t.Fatalf("kpis after delete = %s", kpis)
+	}
+	table := patchFor(t, events, "#accounts-table").fields["fragments"]
+	if strings.Contains(table, "acc-1") || !strings.Contains(table, "acc-2") {
+		t.Fatalf("table after delete = %s", table)
+	}
+	if got := scriptFor(t, events); got != `window.wbToast("账号已删除。");` {
+		t.Fatalf("delete toast = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(authDir, "acc-1.json")); !os.IsNotExist(err) {
+		t.Fatalf("credential file still exists: %v", err)
+	}
+	if p.Len() != 1 {
+		t.Fatalf("pool len = %d, want 1", p.Len())
+	}
+	waitFor(t, time.Second, "OnAccountsChanged callback", func() bool { return changed == 1 })
 }

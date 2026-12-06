@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -193,8 +194,17 @@ func TestModelsPageUsesCacheInsideTTL(t *testing.T) {
 		t.Fatal("first view did not fetch the matrix")
 	}
 	get(t, s, "/ui/models", cookie)
-	if second := atomic.LoadInt32(calls); second != first {
+	second := atomic.LoadInt32(calls)
+	if second != first {
 		t.Fatalf("second view inside the 60s TTL refetched: %d -> %d", first, second)
+	}
+
+	sess, _ := s.parseSession(cookie.Value)
+	rec := postDatastar(t, s, cookie, "/ui/models/refresh", url.Values{"csrf": {sess.csrf}})
+	events := assertSSEResponse(t, rec)
+	patchFor(t, events, "#main")
+	if third := atomic.LoadInt32(calls); third <= second {
+		t.Fatalf("manual refresh did not bypass cache: %d -> %d", second, third)
 	}
 }
 

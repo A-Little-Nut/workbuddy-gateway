@@ -296,6 +296,11 @@ func (s *Scheduler) runOne(ctx context.Context, kind, src string, acct *auth.Acc
 				}
 			}
 			err := s.opts.Upstream.DailyCheckin(acct)
+			if err != nil && upstream.IsCheckinInactive(err) {
+				msg := "签到活动未开启或已过期"
+				out.fail(msg)
+				return map[string]any{"ok": false, "inactive": true, "message": msg}
+			}
 			if err != nil && !upstream.IsAlreadyCheckin(err) {
 				out.fail(err.Error())
 				return map[string]any{"ok": false, "message": err.Error()}
