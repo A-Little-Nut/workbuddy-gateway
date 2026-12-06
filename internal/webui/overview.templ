@@ -15,6 +15,11 @@ templ overviewContent(d page) {
 				<p>网关健康、今日用量与账号状态</p>
 			</div>
 			<div class="page-actions">
+				if d.Update.HasUpdate {
+					<button type="button" class="uk-btn uk-btn-primary uk-btn-sm" onclick="wbOpenUpdate()">更新到 { d.Update.LatestVersion }</button>
+				} else {
+					<button type="button" class="uk-btn uk-btn-default uk-btn-sm" onclick="wbOpenUpdate()">检查更新</button>
+				}
 				<a class="uk-btn uk-btn-default uk-btn-sm" href="/ui/accounts">账号明细</a>
 			</div>
 		</div>

@@ -8,6 +8,7 @@ type ShellData struct {
 	Dark    bool
 	CSRF    string
 	Version string
+	Update  updateView
 }
 
 // BodyView maps the view name onto the body attribute the stylesheet keys off.
@@ -357,6 +358,15 @@ body[data-view="login"] main{padding:0}
 .api-access-row{display:flex;align-items:center;gap:.4rem;min-width:0}
 .api-access-code{flex:1;min-width:0;padding:.45rem .65rem;border-radius:var(--radius-sm);background:hsl(var(--muted));border:1px solid hsl(var(--border));font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+/* 侧栏底部版本与更新 */
+.sidebar-foot{flex:none;padding:.75rem;border-top:1px solid hsl(var(--border));display:flex;flex-direction:column;gap:.5rem}
+.sidebar-ver{display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.78rem;color:hsl(var(--muted-foreground))}
+.sidebar-ver-num{font-family:var(--mono);color:hsl(var(--foreground));font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.update-kv{display:flex;flex-direction:column;gap:.4rem;margin:0 0 .85rem}
+.update-kv>div{display:flex;justify-content:space-between;gap:1rem;font-size:.82rem}
+.update-kv dt{color:hsl(var(--muted-foreground))}
+.update-kv dd{margin:0;text-align:right;word-break:break-all}
+.update-notes{margin:.65rem 0 0;padding:.65rem .75rem;border-radius:var(--radius-sm);border:1px solid hsl(var(--border));background:hsl(var(--muted));font-family:var(--font);font-size:.78rem;line-height:1.5;max-height:10rem;overflow-y:auto;white-space:pre-wrap;word-break:break-word}
 /* ───────────────────────── 响应式 ───────────────────────── */
 @media (max-width:1023px){
   .shell{grid-template-columns:minmax(0,1fr)}
@@ -394,6 +404,7 @@ body[data-view="login"] main{padding:0}
 	  <aside class="sidebar">
 	    <div class="brand"><span class="brand-mark">WB</span><span>WorkBuddy 网关</span></div>
 	    @navList(d)
+	    @SidebarUpdate(d.Update)
 	  </aside>
 
 	  <!-- ───────── 主区 ───────── -->
@@ -423,6 +434,24 @@ body[data-view="login"] main{padding:0}
 	  </div>
 	</div>
 
+	if d.BodyView() == "app" {
+	  <dialog id="update-dialog" class="ui-dialog" aria-labelledby="update-dialog-title">
+	    <div class="dlg">
+	      <div class="uk-modal-dialog">
+	        <div class="uk-modal-header">
+	          <div class="uk-modal-title" id="update-dialog-title">版本与更新</div>
+	          <button type="button" class="uk-btn uk-btn-ghost uk-btn-sm uk-btn-icon" aria-label="关闭" onclick="wbCloseUpdate()">✕</button>
+	        </div>
+	        <div class="uk-modal-body">
+	          <form id="update-csrf" hidden><input type="hidden" name="csrf" value={ d.CSRF }/></form>
+	          <span id="update-check-trigger" hidden data-on-click="@post('/ui/update/check', {contentType: 'form', selector: '#update-csrf'})"></span>
+	          <span id="update-poll-trigger" hidden data-on-click="@get('/ui/update/status')"></span>
+	          @UpdatePanel(d.Update)
+	        </div>
+	      </div>
+	    </div>
+	  </dialog>
+	}
 	<div class="toast-host" id="toast-host" role="status" aria-live="polite"></div>
 
 	<script>
@@ -544,6 +573,55 @@ body[data-view="login"] main{padding:0}
 	  bindDialog("model-avail", "wbShowAvail", "wbCloseAvail");
 	  bindDialog("task-config", "wbShowTaskConfig", "wbCloseTaskConfig");
 	  bindDialog("settings-prompt", "wbShowSettingsPrompt", "wbCloseSettingsPrompt");
+	  bindDialog("update-dialog", "wbShowUpdate", "wbCloseUpdate");
+	  window.wbOpenUpdate = function () {
+	    if (window.wbShowUpdate) window.wbShowUpdate();
+	    var panel = document.getElementById("update-panel");
+	    if (panel && panel.dataset.checked !== "1" && panel.dataset.busy !== "1") {
+	      var trigger = document.getElementById("update-check-trigger");
+	      if (trigger) trigger.click();
+	    }
+	  };
+	  var updatePollGen = 0;
+	  window.wbPollUpdate = function () {
+	    var gen = ++updatePollGen;
+	    var tick = function () {
+	      if (gen !== updatePollGen) return;
+	      var panel = document.getElementById("update-panel");
+	      if (!panel || panel.dataset.busy !== "1") return;
+	      var trigger = document.getElementById("update-poll-trigger");
+	      if (!trigger) return;
+	      trigger.click();
+	      window.setTimeout(tick, 700);
+	    };
+	    window.setTimeout(tick, 700);
+	  };
+	  var restartWaiting = false;
+	  window.wbWaitForRestart = function () {
+	    if (restartWaiting) return;
+	    restartWaiting = true;
+	    updatePollGen++;
+	    var deadline = Date.now() + 45000;
+	    var probe = function () {
+	      if (Date.now() > deadline) {
+	        restartWaiting = false;
+	        if (window.wbToast) window.wbToast("网关仍在重启，请稍后手动刷新页面。");
+	        return;
+	      }
+	      fetch("/ui/login", { method: "GET", cache: "no-store", credentials: "same-origin" })
+	        .then(function (res) {
+	          if (res && res.status < 500) {
+	            window.location.reload();
+	            return;
+	          }
+	          window.setTimeout(probe, 1000);
+	        })
+	        .catch(function () {
+	          window.setTimeout(probe, 1000);
+	        });
+	    };
+	    window.setTimeout(probe, 1400);
+	  };
 	  window.wbCopy = function (text, toastMsg) {
 	    if (!text) return;
 	    var done = function (ok) {
@@ -925,4 +1003,87 @@ templ navItem(d ShellData, view, label string) {
 // without being parsed as that component's children block.
 templ navText(label string) {
 	{ label }
+}
+
+// SidebarUpdate renders the compact version and update control at the bottom of the sidebar.
+templ SidebarUpdate(u updateView) {
+	<div class="sidebar-foot" id="sidebar-update">
+		<div class="sidebar-ver">
+			<span>版本 <span class="sidebar-ver-num">{ u.CurrentVersion }</span></span>
+			if u.HasUpdate && u.LatestVersion != "" {
+				<span class="tag tag-warn"><span class="tag-dot"></span>{ u.LatestVersion }</span>
+			}
+		</div>
+		if u.Restarting || u.Busy {
+			<button type="button" class="uk-btn uk-btn-default uk-btn-sm" style="width:100%" onclick="wbOpenUpdate()">正在更新…</button>
+		} else if u.HasUpdate && u.LatestVersion != "" {
+			<button type="button" class="uk-btn uk-btn-primary uk-btn-sm" style="width:100%" onclick="wbOpenUpdate()">更新到 { u.LatestVersion }</button>
+		} else {
+			<button type="button" class="uk-btn uk-btn-default uk-btn-sm" style="width:100%" onclick="wbOpenUpdate()">检查更新</button>
+		}
+	</div>
+}
+
+// UpdatePanel renders the patchable body inside #update-dialog.
+templ UpdatePanel(u updateView) {
+	<div id="update-panel" data-status={ u.Status } data-busy={ u.dataAttr(u.Busy) } data-checked={ u.dataAttr(u.Checked) }>
+		if u.Message != "" {
+			<div class={ u.alertClass() } role="status" style="margin-bottom:.85rem">
+				<div class="uk-alert-title">{ u.Message }</div>
+			</div>
+		}
+		<dl class="update-kv">
+			<div>
+				<dt>当前版本</dt>
+				<dd class="mono">{ u.CurrentVersion }</dd>
+			</div>
+			<div>
+				<dt>最新版本</dt>
+				<dd class="mono">
+					if u.LatestVersion != "" {
+						{ u.LatestVersion }
+					} else {
+						尚未检查
+					}
+				</dd>
+			</div>
+			if u.Platform != "" {
+				<div>
+					<dt>运行平台</dt>
+					<dd class="mono">{ u.Platform }</dd>
+				</div>
+			}
+			if u.AssetName != "" {
+				<div>
+					<dt>安装包</dt>
+					<dd class="mono">
+						{ u.AssetName }
+						if u.AssetSize != "" {
+							{ " (" + u.AssetSize + ")" }
+						}
+					</dd>
+				</div>
+			}
+			if u.PublishedAt != "" {
+				<div>
+					<dt>发布时间</dt>
+					<dd>{ u.PublishedAt }</dd>
+				</div>
+			}
+		</dl>
+		if u.Notes != "" {
+			<pre class="update-notes">{ u.Notes }</pre>
+		}
+		<div class="acct-foot">
+			if u.ReleaseURL != "" {
+				<a class="uk-btn uk-btn-ghost uk-btn-sm" href={ safeHref(u.ReleaseURL) } target="_blank" rel="noreferrer">GitHub Release</a>
+			}
+			<button type="button" class="uk-btn uk-btn-default uk-btn-sm" disabled?={ u.Busy || u.Restarting || !u.Wired } data-on-click="@post('/ui/update/check', {contentType: 'form', selector: '#update-csrf'})">检查更新</button>
+			if u.CanApply {
+				<button type="button" class="uk-btn uk-btn-primary uk-btn-sm" data-on-click="@post('/ui/update/apply', {contentType: 'form', selector: '#update-csrf'})">立即更新并重启</button>
+			} else if u.Busy || u.Restarting {
+				<button type="button" class="uk-btn uk-btn-primary uk-btn-sm" disabled>正在更新…</button>
+			}
+		</div>
+	</div>
 }

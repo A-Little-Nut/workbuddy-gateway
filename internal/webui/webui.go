@@ -30,6 +30,7 @@ import (
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
 	"git.nite07.com/nite/workbuddy-gateway/internal/store"
 	"git.nite07.com/nite/workbuddy-gateway/internal/tasks"
+	"git.nite07.com/nite/workbuddy-gateway/internal/updater"
 	"git.nite07.com/nite/workbuddy-gateway/internal/upstream"
 	"git.nite07.com/nite/workbuddy-gateway/internal/version"
 )
@@ -56,6 +57,8 @@ type Options struct {
 	// SampleInterval overrides the five-minute sampling cadence. Tests set it;
 	// production leaves it zero.
 	SampleInterval time.Duration
+	// Updater checks GitHub Releases and applies binary updates.
+	Updater *updater.Service
 	// Tasks executes one task kind on demand for the tasks page and supplies
 	// the configured hours. Nil means the page renders the wiring gap and
 	// refuses to start a run, which is what a UI-only deployment looks like.
@@ -221,6 +224,10 @@ func (s *Server) routes() {
 	// Model availability dialog and manual catalogue refresh.
 	s.mux.HandleFunc("GET /ui/models/avail", s.requireSession(s.modelAvail))
 	s.mux.HandleFunc("POST /ui/models/refresh", s.requireSession(s.modelsRefresh))
+	// Self-update check and apply.
+	s.mux.HandleFunc("GET /ui/update/status", s.requireSession(s.updateStatus))
+	s.mux.HandleFunc("POST /ui/update/check", s.requireSession(s.updateCheck))
+	s.mux.HandleFunc("POST /ui/update/apply", s.requireSession(s.updateApply))
 	// Tasks: run one kind now, and the (read-only) execution-settings dialog.
 	s.mux.HandleFunc("POST /ui/tasks/{key}/run", s.requireSession(s.taskRun))
 	s.mux.HandleFunc("GET /ui/tasks/{key}/config", s.requireSession(s.taskConfig))
@@ -499,6 +506,7 @@ type page struct {
 	CSRF        string
 	Error       string
 	Version     string
+	Update      updateView
 	SetupAPIKey string
 	APIBaseURL  string
 	APIKey      string
@@ -574,6 +582,7 @@ func (s *Server) pageData(r *http.Request, title string) page {
 		CSRF:    sess.csrf,
 		Dark:    s.darkTheme(r),
 		Version: version.Version,
+		Update:  s.updateView(),
 	}
 }
 
@@ -585,6 +594,7 @@ func (d page) shellData() ShellData {
 		Dark:    d.Dark,
 		CSRF:    d.CSRF,
 		Version: d.Version,
+		Update:  d.Update,
 	}
 }
 

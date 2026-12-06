@@ -21,6 +21,7 @@ import (
 	"unsafe"
 
 	"git.nite07.com/nite/workbuddy-gateway/internal/config"
+	"git.nite07.com/nite/workbuddy-gateway/internal/updater"
 )
 
 var (
@@ -103,11 +104,13 @@ const (
 	idiApplication = 32512
 	swShowNormal   = 1
 
-	cmdOpenUI  = 1001
-	cmdOpenDir = 1002
-	cmdOpenLog = 1003
-	cmdExit    = 1004
-	cmdRestart = 1005
+	cmdOpenUI      = 1001
+	cmdOpenDir     = 1002
+	cmdOpenLog     = 1003
+	cmdExit        = 1004
+	cmdRestart     = 1005
+	cmdCheckUpdate = 1006
+	cmdApplyUpdate = 1007
 
 	trayIconID  = 1
 	maxLogBytes = 5 * 1024 * 1024
@@ -171,8 +174,10 @@ type trayApp struct {
 	hwnd          uintptr
 	hIcon         uintptr
 	wmTaskbar     uint32
+	exePath       string
 	workDir       string
 	logPath       string
+	updater       *updater.Service
 	noOpen        bool
 	cancel        context.CancelFunc
 	serverDone    chan struct{}
@@ -253,7 +258,23 @@ func runApp(configPath string, noOpen bool) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	app := &trayApp{
+	exePath, _ := os.Executable()
+	if abs, absErr := filepath.Abs(exePath); absErr == nil {
+		exePath = abs
+	}
+	var app *trayApp
+	upd := updater.New(updater.Options{
+		IsGUI:          true,
+		ExecutablePath: exePath,
+		OnRestart: func() {
+			if app != nil {
+				time.AfterFunc(400*time.Millisecond, app.beginRestart)
+			}
+		},
+	})
+	app = &trayApp{
+		exePath:    exePath,
+		updater:    upd,
 		hIcon:      hIcon,
 		wmTaskbar:  uint32(taskbarMsg),
 		workDir:    wd,
@@ -282,7 +303,7 @@ func runApp(configPath string, noOpen bool) error {
 	app.addTrayIcon("WorkBuddy 网关 (正在启动...)")
 
 	go func() {
-		srvErr := serveContext(ctx, configPath, func(cfg config.Config) {
+		srvErr := serveContextWithUpdater(ctx, configPath, upd, func(cfg config.Config) {
 			app.mu.Lock()
 			app.ready = true
 			app.listen = cfg.Listen
@@ -334,8 +355,12 @@ func runApp(configPath string, noOpen bool) error {
 			procCloseHandle.Call(hMutex)
 			hMutex = 0
 		}
-		if exe, exeErr := os.Executable(); exeErr != nil {
-			showErrorBox("重启网关失败: " + exeErr.Error())
+		exe := app.exePath
+		if exe == "" {
+			exe, _ = os.Executable()
+		}
+		if exe == "" {
+			showErrorBox("重启网关失败: 无法定位可执行文件路径")
 		} else {
 			cmd := exec.Command(exe, os.Args[1:]...)
 			cmd.Dir = wd
@@ -517,6 +542,16 @@ func (a *trayApp) showContextMenu() {
 	appendMenuStr(hMenu, cmdOpenDir, "打开网关目录")
 	appendMenuStr(hMenu, cmdOpenLog, "查看运行日志")
 	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
+	if a.updater != nil {
+		st := a.updater.Snapshot()
+		if st.HasUpdate && st.Supported && !st.IsBusy() && st.Status != updater.StatusRestarting && st.LatestVersion != "" {
+			appendMenuStr(hMenu, cmdApplyUpdate, "更新到 "+st.LatestVersion)
+		} else if st.IsBusy() {
+			appendMenuStr(hMenu, cmdCheckUpdate, "正在更新...")
+		} else {
+			appendMenuStr(hMenu, cmdCheckUpdate, "检查更新")
+		}
+	}
 	appendMenuStr(hMenu, cmdRestart, "重启网关")
 	appendMenuStr(hMenu, cmdExit, "退出")
 	procSetMenuDefaultItem.Call(hMenu, cmdOpenUI, 0)
@@ -547,6 +582,10 @@ func (a *trayApp) showContextMenu() {
 		} else {
 			openShellTarget(filepath.Dir(a.logPath))
 		}
+	case cmdCheckUpdate:
+		go a.checkUpdateAsync()
+	case cmdApplyUpdate:
+		go a.applyUpdateAsync()
 	case cmdRestart:
 		a.beginRestart()
 	case cmdExit:
@@ -725,4 +764,41 @@ func copyUTF16(dst []uint16, s string) {
 	}
 	copy(dst[:n], u[:n])
 	dst[n-1] = 0
+}
+
+func (a *trayApp) checkUpdateAsync() {
+	if a.updater == nil {
+		return
+	}
+	st, err := a.updater.Check(context.Background())
+	if err != nil {
+		a.updateTrayTipAndBalloon(a.currentTip(), "检查更新失败", st.Error)
+		return
+	}
+	if st.HasUpdate {
+		body := "右键托盘菜单或打开管理后台可立即更新并重启。"
+		if !st.Supported {
+			body = "当前平台暂不支持一键更新，请前往 GitHub Releases 手动下载。"
+		}
+		a.updateTrayTipAndBalloon(a.currentTip(), "发现新版本 "+st.LatestVersion, body)
+		return
+	}
+	a.updateTrayTipAndBalloon(a.currentTip(), "当前已是最新版本", "版本 "+st.CurrentVersion)
+}
+
+func (a *trayApp) applyUpdateAsync() {
+	if a.updater == nil {
+		return
+	}
+	cur := a.updater.Snapshot()
+	ver := cur.LatestVersion
+	if ver == "" {
+		ver = "最新版本"
+	}
+	a.updateTrayTipAndBalloon("WorkBuddy 网关 (正在更新...)", "正在更新到 "+ver, "正在下载安装包并校验 SHA-256，完成后将自动重启。")
+	st, err := a.updater.Apply(context.Background())
+	if err != nil {
+		a.updateTrayTipAndBalloon(a.currentTip(), "更新失败", st.Error)
+		showErrorBox("更新失败：" + st.Error)
+	}
 }

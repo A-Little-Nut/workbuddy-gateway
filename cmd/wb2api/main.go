@@ -26,6 +26,7 @@ import (
 	"git.nite07.com/nite/workbuddy-gateway/internal/pool"
 	"git.nite07.com/nite/workbuddy-gateway/internal/store"
 	"git.nite07.com/nite/workbuddy-gateway/internal/tasks"
+	"git.nite07.com/nite/workbuddy-gateway/internal/updater"
 	"git.nite07.com/nite/workbuddy-gateway/internal/version"
 	"git.nite07.com/nite/workbuddy-gateway/internal/webui"
 )
@@ -47,6 +48,9 @@ func main() {
 	_ = fs.Parse(os.Args[1:])
 
 	resolveConfigWorkdir(*configPath)
+	if exe, err := os.Executable(); err == nil {
+		updater.CleanupOldExecutable(exe)
+	}
 
 	if err := runApp(*configPath, *noOpen); err != nil {
 		log.Fatalf("fatal: %v", err)
@@ -98,6 +102,10 @@ func serve(configPath string) error {
 }
 
 func serveContext(ctx context.Context, configPath string, onReady func(config.Config)) error {
+	return serveContextWithUpdater(ctx, configPath, nil, onReady)
+}
+
+func serveContextWithUpdater(ctx context.Context, configPath string, upd *updater.Service, onReady func(config.Config)) error {
 	if filepath.Clean(configPath) == "config.json" {
 		created, err := config.EnsureInitial(configPath)
 		if err != nil {
@@ -209,6 +217,7 @@ func serveContext(ctx context.Context, configPath string, onReady func(config.Co
 				liveAPIKey.Store(&k)
 			},
 			OnAccountsChanged: models.requestRefresh,
+			Updater:           upd,
 		})
 		if err != nil {
 			return fmt.Errorf("web ui: %w", err)
@@ -271,6 +280,9 @@ func serveContext(ctx context.Context, configPath string, onReady func(config.Co
 	}
 	log.Printf("version %s listening on %s (accounts: %d, ui: %v)",
 		version.Version, cfg.Listen, p.Len(), cfg.UI.Enabled)
+	if upd != nil {
+		go runAutoUpdateCheck(ctx, upd)
+	}
 	if onReady != nil {
 		onReady(cfg)
 	}
@@ -317,4 +329,29 @@ func limiter(cfg config.Config) *httpapi.Limiter {
 		return nil
 	}
 	return httpapi.NewLimiter(cfg.RateLimit.PerMinute)
+}
+
+func runAutoUpdateCheck(ctx context.Context, upd *updater.Service) {
+	if upd == nil {
+		return
+	}
+	wait := func(d time.Duration) bool {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+			return true
+		}
+	}
+	if !wait(15 * time.Second) {
+		return
+	}
+	for {
+		_, _ = upd.CheckCached(ctx)
+		if !wait(6 * time.Hour) {
+			return
+		}
+	}
 }

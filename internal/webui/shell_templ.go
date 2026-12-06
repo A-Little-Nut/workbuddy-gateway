@@ -17,6 +17,7 @@ type ShellData struct {
 	Dark    bool
 	CSRF    string
 	Version string
+	Update  updateView
 }
 
 // BodyView maps the view name onto the body attribute the stylesheet keys off.
@@ -65,20 +66,20 @@ func Shell(d ShellData, body templ.Component) templ.Component {
 		var templ_7745c5c3_Var2 string
 		templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.JoinStringErrs(docTitle(d))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 36, Col: 22}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 37, Col: 22}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var2))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</title><link rel=\"stylesheet\" href=\"/ui/assets/franken/core.min.css\"><link rel=\"stylesheet\" href=\"/ui/assets/franken/utilities.min.css\"><script src=\"/ui/assets/franken/core.iife.js\" defer></script><script src=\"/ui/assets/franken/icon.iife.js\" defer></script><!-- Datastar ships as an ES module (it has a trailing `export`), so it must be\n\t\t     loaded as one. The browser defers modules, so no extra defer is needed. --><script type=\"module\" src=\"/ui/static/datastar.js\"></script><script>\n\t\t\t/* Follow the system preference until the operator makes a choice. A stored\n\t\t\t   choice is already on <html> from the server, so this must not override it. */\n\t\t\t(function () {\n\t\t\t  if (document.cookie.indexOf(\"wb2api_theme=\") !== -1) return;\n\t\t\t  if (window.matchMedia && window.matchMedia(\"(prefers-color-scheme: dark)\").matches) {\n\t\t\t    document.documentElement.classList.add(\"dark\");\n\t\t\t  }\n\t\t\t})();\n\t\t</script><style>\n/* ───────────────────────── 主题令牌（浅色 / 深色） ───────────────────────── */\n:root{\n  /* 官方 zinc light：主色为近黑，整体无彩度 */\n  --background:0 0% 100%; --foreground:240 10% 3.9%;\n  --card:0 0% 100%; --card-foreground:240 10% 3.9%;\n  /* popover/--popover-foreground 是 Franken 弹层（下拉、提示）取的令牌，\n     缺了它 --uk-dropdown-bg 就是未定义的 hsl()，弹层会变透明 */\n  --popover:0 0% 100%; --popover-foreground:240 10% 3.9%;\n  --muted:240 4.8% 95.9%; --muted-foreground:240 3.8% 46.1%;\n  --border:240 5.9% 90%; --input:240 5.9% 90%;\n  --primary:240 5.9% 10%; --primary-foreground:0 0% 98%;\n  --secondary:240 4.8% 95.9%; --secondary-foreground:240 5.9% 10%;\n  --accent:240 4.8% 95.9%; --accent-foreground:240 5.9% 10%;\n  --destructive:0 84.2% 60.2%; --destructive-foreground:0 0% 98%;\n  --ring:240 5.9% 10%;\n  --ok:142 60% 32%; --warn:32 90% 32%; --err:0 72% 45%;\n  --ok-tint:142 60% 95%; --warn-tint:38 92% 95%; --err-tint:0 72% 96%;\n  /* 表单控件与开关的专用令牌：--input 同时被边框和开关轨道取用，深色下\n     15.9% 的轨道和 3.9% 的页面背景几乎同色，所以两处都改用这组变量。 */\n  --field-bg:0 0% 100%; --field-border:240 5.9% 84%;\n  --switch-track:240 4.8% 78%; --switch-track-border:240 5% 68%;\n  --switch-thumb:0 0% 100%;\n  --switch-on:240 5.9% 10%; --switch-thumb-on:0 0% 98%;\n  --sidebar-w:15rem; --radius:14px; --radius-sm:10px;\n  --fs:14.5px;\n  --font:ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",\"Noto Sans SC\",sans-serif;\n  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,\"Liberation Mono\",monospace;\n}\nhtml.dark{\n  /* 官方 zinc dark：无彩度，--primary 为近白 */\n  --background:240 10% 3.9%; --foreground:0 0% 98%;\n  --card:240 10% 5.5%; --card-foreground:0 0% 98%;\n  --popover:240 10% 5.5%; --popover-foreground:0 0% 98%;\n  --muted:240 3.7% 15.9%; --muted-foreground:240 5% 64.9%;\n  --border:240 3.7% 15.9%; --input:240 3.7% 15.9%;\n  --primary:0 0% 98%; --primary-foreground:240 5.9% 10%;\n  --secondary:240 3.7% 15.9%; --secondary-foreground:0 0% 98%;\n  --accent:240 3.7% 15.9%; --accent-foreground:0 0% 98%;\n  --destructive:0 62.8% 30.6%; --destructive-foreground:0 0% 98%;\n  --ok:142 40% 60%; --warn:38 70% 60%; --err:0 65% 62%;\n  --ok-tint:142 30% 16%; --warn-tint:38 45% 16%; --err-tint:0 40% 18%;\n  /* 深色下输入框不再透明叠在卡片上：底色比卡片亮一档，边框 32% 亮度保证\n     能看出边界。开关轨道 30%、旋钮 90%，关=灰轨亮钮，开=亮轨暗钮，\n     与页面背景（3.9%）都有明显区分。 */\n  --field-bg:240 6% 9%; --field-border:240 5% 32%;\n  --switch-track:240 5% 30%; --switch-track-border:240 5% 42%;\n  --switch-thumb:0 0% 90%;\n  --switch-on:0 0% 90%; --switch-thumb-on:240 10% 8%;\n}\n\n/* ───────────────────────── 基础 ───────────────────────── */\n*{box-sizing:border-box}\nhtml{height:100%}\nbody{\n  margin:0;height:100dvh;overflow:hidden;\n  background:hsl(var(--background));color:hsl(var(--foreground));\n  font-family:var(--font);font-size:var(--fs);line-height:1.5;\n  -webkit-font-smoothing:antialiased;\n}\nh1,h2,h3,p,ul,ol,figure{margin:0}\nul,ol{padding:0}\na{color:inherit;text-decoration:none}\n.num{font-variant-numeric:tabular-nums}\n.mono{font-family:var(--mono);font-size:.8rem;font-variant-numeric:tabular-nums}\n.t-ok{color:hsl(var(--ok))} .t-warn{color:hsl(var(--warn))} .t-err{color:hsl(var(--err))}\n.t-dim{color:hsl(var(--muted-foreground))}\n.nowrap{white-space:nowrap}\n\n/* ───────────────────────── 应用骨架 ───────────────────────── */\n.shell{display:grid;grid-template-columns:var(--sidebar-w) minmax(0,1fr);height:100dvh}\nbody[data-view=\"login\"] .shell{grid-template-columns:minmax(0,1fr)}\nbody[data-view=\"login\"] .sidebar,\nbody[data-view=\"login\"] .topbar{display:none}\n\n.sidebar{\n  display:flex;flex-direction:column;min-height:0;height:100dvh;\n  background:hsl(var(--card));border-right:1px solid hsl(var(--border));\n}\n.brand{\n  display:flex;align-items:center;gap:.6rem;flex:none;\n  height:3.5rem;padding:0 1rem;\n  border-bottom:1px solid hsl(var(--border));\n  font-weight:600;letter-spacing:-.01em;\n}\n.brand-mark{\n  flex:none;display:grid;place-items:center;width:1.75rem;height:1.75rem;\n  border-radius:8px;background:hsl(var(--primary));color:hsl(var(--primary-foreground));\n  font-size:.8rem;font-weight:700;\n}\n.nav{flex:1;min-height:0;overflow-y:auto;padding:.75rem .6rem;list-style:none}\n.nav li+li{margin-top:2px}\n.nav a{\n  display:flex;align-items:center;gap:.6rem;\n  padding:.5rem .65rem;border-radius:var(--radius-sm);\n  font-size:.9rem;color:hsl(var(--muted-foreground));\n}\n.nav a:hover{background:hsl(var(--accent));color:hsl(var(--accent-foreground))}\n.nav li.uk-active>a{\n  background:hsl(var(--primary));color:hsl(var(--primary-foreground));font-weight:600;\n}\n.nav-ico{flex:none;opacity:.9}\n\n.content{display:flex;flex-direction:column;min-width:0;min-height:0;height:100dvh}\n.topbar{\n  flex:none;display:flex;align-items:center;gap:.5rem;\n  height:3.5rem;padding:0 1.25rem;\n  background:hsl(var(--card));border-bottom:1px solid hsl(var(--border));\n}\n.topbar form{display:flex;margin:0}\n.crumb{flex:1;min-width:0;display:flex;align-items:center;gap:.4rem;font-size:.85rem;color:hsl(var(--muted-foreground))}\n.crumb b{color:hsl(var(--foreground));font-weight:600}\n.nav-toggle{display:none}\n.avatar-chip{\n  flex:none;display:grid;place-items:center;width:2rem;height:2rem;\n  border-radius:999px;background:hsl(var(--muted));color:hsl(var(--muted-foreground));\n  font-size:.7rem;font-weight:700;border:1px solid hsl(var(--border));\n}\nmain{flex:1;min-height:0;overflow-y:auto;padding:1.5rem 1.75rem 2.5rem}\n.page{display:none}\n.page.active{display:flex;flex-direction:column;min-height:100%}\n.page.active>.fill{flex:1 1 auto}\n.page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:.75rem 1rem;margin-bottom:1.25rem}\n.page-head h1{font-size:1.4rem;font-weight:650;letter-spacing:-.015em;line-height:1.2}\n.page-head p{margin-top:.3rem;font-size:.85rem;color:hsl(var(--muted-foreground))}\n.page-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}\n\n/* ───────────────────────── 卡片 / KPI ───────────────────────── */\n.uk-card{border-radius:var(--radius);box-shadow:none}\n.uk-card-body{padding:1.25rem}\n.card-title{font-size:.95rem;font-weight:600;line-height:1.3}\n.card-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.85rem}\n.kpi-grid{display:grid;gap:1rem;grid-template-columns:repeat(4,minmax(0,1fr))}\n.kpi-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}\n.kpi-label{display:flex;align-items:center;gap:.4rem;font-size:.8rem;color:hsl(var(--muted-foreground))}\n.kpi-value{margin-top:.35rem;font-size:1.75rem;font-weight:650;line-height:1.15;letter-spacing:-.02em;font-variant-numeric:tabular-nums}\n.kpi-sub{margin-top:.35rem;font-size:.78rem;color:hsl(var(--muted-foreground))}\n.stack{display:flex;flex-direction:column;gap:1rem}\n.section-gap{margin-top:1rem}\n\n/* ───────────────────────── 表格 ───────────────────────── */\n.uk-table{--uk-table-cell-padding:.7rem .75rem}\n.uk-table th{\n  font-size:.78rem;font-weight:600;letter-spacing:.01em;\n  color:hsl(var(--muted-foreground));white-space:nowrap;\n}\n.uk-table td{vertical-align:middle}\n.uk-table tbody tr:last-child{border-bottom:0}\n.cell-main{font-weight:500;line-height:1.35}\n.cell-sub{font-size:.75rem;line-height:1.35;color:hsl(var(--muted-foreground))}\n.row-actions{display:flex;align-items:center;justify-content:flex-end;gap:.35rem}\n/* 整行可点（用量表按模型下钻）：行本身是命中区域，光标给出提示。 */\n.row-click{cursor:pointer}\n\n/* ───────────────────────── 徽标 / 标签 ───────────────────────── */\n.uk-label{border-radius:999px;box-shadow:none;font-weight:600;white-space:nowrap}\n.tag{display:inline-flex;align-items:center;gap:.35rem;padding:.15rem .55rem;border-radius:999px;font-size:.75rem;font-weight:600;line-height:1.5;white-space:nowrap;border:1px solid transparent}\n.tag-ok{background:hsl(var(--ok-tint));color:hsl(var(--ok));border-color:hsl(var(--ok) / .28)}\n.tag-warn{background:hsl(var(--warn-tint));color:hsl(var(--warn));border-color:hsl(var(--warn) / .28)}\n.tag-err{background:hsl(var(--err-tint));color:hsl(var(--err));border-color:hsl(var(--err) / .28)}\n.tag-neutral{background:hsl(var(--muted));color:hsl(var(--muted-foreground));border-color:hsl(var(--border))}\n.tag-dot{width:.4rem;height:.4rem;border-radius:999px;background:currentColor;flex:none}\n.chips{display:flex;flex-wrap:wrap;gap:.35rem}\n.chip{\n  display:inline-flex;align-items:center;padding:.15rem .5rem;border-radius:6px;\n  font-family:var(--mono);font-size:.75rem;\n  background:hsl(var(--muted));color:hsl(var(--foreground));border:1px solid hsl(var(--border));\n}\n\n/* ───────────────────────── 表单 ───────────────────────── */\n/* 控件底色比卡片亮/暗一档，边框走 --field-border；两个令牌在 :root 与\n   html.dark 下都有定义，浅色深色都靠变量切换，没有写死颜色。 */\n.uk-input,.uk-select,.uk-textarea{\n  background-color:hsl(var(--field-bg));border-color:hsl(var(--field-border));\n}\n.uk-input::placeholder,.uk-textarea::placeholder{color:hsl(var(--muted-foreground))}\n.uk-input:focus,.uk-select:focus,.uk-textarea:focus{border-color:hsl(var(--ring))}\n/* 深色下开关：Franken 的轨道取 --input、旋钮取 --background，两者都接近\n   背景色，开/关几乎看不出。这里换成专用令牌并提高对比度。 */\n.setting-switch .uk-toggle-switch{\n  --uk-toggle-switch-bg:hsl(var(--switch-track));\n  --uk-toggle-switch-before-bg:hsl(var(--switch-thumb));\n  --uk-form-toggle-switch-shadow:inset 0 0 0 1px hsl(var(--switch-track-border));\n}\n.setting-switch .uk-toggle-switch-primary:checked{\n  --uk-toggle-switch-primary-checked-bg:hsl(var(--switch-on));\n  --uk-toggle-switch-before-bg:hsl(var(--switch-thumb-on));\n}\n\n/* ───────────────────────── 图标库（Lucide，经 Franken uk-icon 渲染） ───────── */\nuk-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;line-height:1}\nuk-icon svg{display:block}\n\n/* ───────────────────────── 下拉（Franken uk-select，替换原生 select） ─────── */\n/* 原生 <select> 的展开项由浏览器绘制，深色主题下无法跟着走；uk-select 自己\n   渲染按钮 + uk-dropdown 弹层，弹层背景取 --popover，深浅色都与主题一致。 */\nuk-select{display:inline-block;vertical-align:middle;max-width:100%;min-width:0}\n/* 触发器是 <button>，宽度和省略号都必须落在按钮上。带 cls-custom=\"uk-input\"\n   时 .uk-input 的 display/padding 特异度更高，所以这里带上 button.uk-input。 */\nuk-select button,\nuk-select button.uk-input{\n  position:relative;display:block;width:100%;max-width:100%;min-width:0;\n  text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;\n  text-overflow:ellipsis;padding-right:1.85rem;\n}\nuk-select button:disabled{opacity:.55;cursor:not-allowed}\nuk-select button>uk-icon,\nuk-select button>[data-uk-drop-parent-icon]{\n  position:absolute;right:.55rem;top:50%;transform:translateY(-50%);\n}\nuk-select uk-icon{opacity:.6}\nuk-select .uk-dropdown{min-width:11rem}\nuk-select .uk-dropdown-nav>li>a{border-radius:var(--radius-sm);font-size:.85rem}\n.ctl-w-full{width:100%}\n.field{display:flex;flex-direction:column;gap:.3rem}\n.field-label{font-size:.8rem;font-weight:500;color:hsl(var(--foreground))}\n/* 图标按钮 + hover 提示 */\n.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:1.9rem;height:1.9rem;\n  border-radius:.55rem;border:1px solid hsl(var(--border));background:hsl(var(--card));\n  color:hsl(var(--muted-foreground));cursor:pointer;position:relative;transition:color .12s,border-color .12s,background .12s}\n.icon-btn:hover{color:hsl(var(--foreground));border-color:hsl(var(--ring));background:hsl(var(--accent))}\n.icon-btn[data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 7px);right:0;\n  white-space:nowrap;background:hsl(var(--foreground));color:hsl(var(--background));padding:.28rem .5rem;\n  border-radius:.4rem;font-size:.72rem;line-height:1.3;z-index:70;box-shadow:0 6px 18px hsl(var(--foreground)/.22);pointer-events:none}\n.icon-btn[data-tip]:hover::before{content:\"\";position:absolute;bottom:calc(100% + 2px);right:.6rem;border:5px solid transparent;\n  border-top-color:hsl(var(--foreground));z-index:70;pointer-events:none}\n\n/* ───────────────────────── 弹层 / 提示 / 空态 / 登录 ───────────────────────── */\n/* Native <dialog> shell shared by the model-availability dialog. The accounts\n   dialog predates it and keeps its own .acct-dialog rules. */\n.ui-dialog{border:0;padding:0;margin:0;background:transparent;color:inherit;width:100%;height:100%;max-width:none;max-height:none;position:fixed;inset:0}\n.ui-dialog::backdrop{background:hsl(222 47% 11% / .55)}\n.ui-dialog .dlg{display:flex;align-items:center;justify-content:center;min-height:100%;padding:1rem}\n.ui-dialog .uk-modal-dialog{width:30rem;max-width:100%;padding:0;margin:0;opacity:1;transform:none;border-radius:var(--radius);border:1px solid hsl(var(--border));background:hsl(var(--card));box-shadow:0 20px 50px hsl(222 47% 11% / .28)}\n.ui-dialog .uk-modal-header{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.25rem .9rem;border-bottom:1px solid hsl(var(--border))}\n.ui-dialog .uk-modal-title{font-size:1rem;font-weight:600}\n.ui-dialog .uk-modal-body{padding:1.1rem 1.25rem 1.35rem}\n/* 二维码块：添加账号第 2 步与登录等待页共用 */\n.acct-qr{display:flex;align-items:flex-start;gap:.9rem;margin-bottom:.85rem;padding:.85rem;border-radius:var(--radius-sm);background:hsl(var(--muted));border:1px solid hsl(var(--border))}\n.acct-qr img{display:block;flex:none;width:8.5rem;height:8.5rem;border-radius:8px;background:#fff;padding:.35rem}\n.acct-qr-side{display:flex;flex-direction:column;gap:.4rem;min-width:0}\n/* 表格底部统计条：模型页、积分页、账号页共用。两段统计各是一个 flex 子项，\n   所以数字和文字不会被拆到两行（窄屏时整段换行）；字号与颜色固定为说明文字，\n   不受页面正文样式影响。 */\n.card-foot-line{display:flex;align-items:center;justify-content:space-between;gap:.3rem 1rem;flex-wrap:wrap;padding:.85rem 1.25rem;border-top:1px solid hsl(var(--border));font-size:.78rem;line-height:1.5;color:hsl(var(--muted-foreground))}\n.card-foot-line b{color:hsl(var(--foreground));font-weight:600}\n.toast-host{position:fixed;left:50%;bottom:1.5rem;transform:translateX(-50%);z-index:90;\n  display:flex;flex-direction:column;gap:.5rem;align-items:center;pointer-events:none}\n/* 局部导航的细进度条：切页期间只加 .is-active，动画完全在 CSS 里。 */\n.nav-progress{position:fixed;top:0;left:0;right:0;height:2px;z-index:120;pointer-events:none;\n  opacity:0;transition:opacity .12s ease}\n.nav-progress.is-active{opacity:1}\n.nav-progress::before{content:\"\";display:block;height:100%;width:30%;\n  background:hsl(var(--primary));animation:nav-progress 1.1s ease-in-out infinite}\n@keyframes nav-progress{0%{transform:translateX(-100%)}100%{transform:translateX(400%)}}\n.empty{display:flex;flex-direction:column;align-items:center;gap:.6rem;padding:3.25rem 1rem;text-align:center}\n.placeholder{display:flex;flex-direction:column;align-items:center;gap:.6rem;padding:3rem 1rem;text-align:center}\n.empty-icon{\n  display:grid;place-items:center;width:3rem;height:3rem;border-radius:999px;\n  background:hsl(var(--muted));color:hsl(var(--muted-foreground));\n}\n.login-wrap{flex:1 1 auto;display:grid;place-items:center;padding:1.5rem 1rem}\nbody[data-view=\"login\"] main{padding:0}\n.login-card{width:100%;max-width:23rem}\n.login-brand{display:flex;align-items:center;gap:.6rem;font-weight:600;margin-bottom:1.25rem}\n\n/* ───────── 账号页 / 任务页（原先内联在页面体里的 <style>） ─────────\n   这些规则原先写在页面组件自己的 <style> 里。切页时 Datastar 用一次 innerHTML\n   写入 #main，而这个写入是「按 fragment 的每个顶层节点各写一次」：页面体若是\n   <style> + <section> 两个顶层节点，前一个（样式表）会被后一个覆盖掉，于是切页\n   之后整页排版退回无样式状态。样式表本身是静态的，放进 shell 这份唯一文档级\n   样式表就不会随局部替换丢失，页面体也保持单根节点。设置页的样式仍留在\n   <section> 内部——那是一个顶层节点，样式随它一起写入，不受这条限制影响。 */\n/* 账号页：添加账号对话框 */\n.acct-dialog{border:0;padding:0;margin:0;background:transparent;color:inherit;width:100%;height:100%;max-width:none;max-height:none;position:fixed;inset:0}\n.acct-dialog::backdrop{background:hsl(222 47% 11% / .55)}\n.acct-dialog .dlg{display:flex;align-items:center;justify-content:center;min-height:100%;padding:1rem}\n.acct-dialog .uk-modal-dialog{width:28rem;max-width:100%;padding:0;margin:0;opacity:1;transform:none;border-radius:var(--radius);border:1px solid hsl(var(--border));background:hsl(var(--card));box-shadow:0 20px 50px hsl(222 47% 11% / .28)}\n.acct-dialog .uk-modal-header{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.25rem .9rem;border-bottom:1px solid hsl(var(--border))}\n.acct-dialog .uk-modal-title{font-size:1rem;font-weight:600}\n.acct-modal-body{padding:1.1rem 1.25rem 1.25rem}\n.acct-steps{justify-content:flex-start;margin:0 0 1rem;padding:0;list-style:none}\n.acct-steps a{color:inherit}\n.acct-foot{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;margin-top:1.1rem;padding-top:.9rem;border-top:1px solid hsl(var(--border))}\n.acct-link{margin-top:.6rem;padding:.55rem .7rem;border-radius:8px;background:hsl(var(--muted));border:1px solid hsl(var(--border));word-break:break-all;font-family:var(--mono);font-size:.75rem}\n.acct-status{margin-top:.85rem;min-height:1.5rem}\n.acct-alert-slot{padding:0 1.25rem}\n.acct-alert-slot:empty{display:none}\n.acct-alert-slot .uk-alert{margin-top:1rem}\n/* 任务页：三张任务卡与两组记录表 */\n.tasks-grid{display:grid;gap:1rem;grid-template-columns:repeat(3,minmax(0,1fr))}\n.tasks-grid-2{display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr))}\n.task-card{display:flex;flex-direction:column;gap:.45rem}\n.task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem}\n.task-actions{display:flex;flex:none;align-items:center;gap:.35rem}\n.task-meta{font-size:.78rem;line-height:1.45;color:hsl(var(--muted-foreground))}\n.tasks-alert-slot{padding:0}\n.tasks-alert-slot:empty{display:none}\n.tasks-alert-slot .uk-alert{margin-bottom:1rem}\n.tasks-hint{display:flex;align-items:center;gap:.35rem;font-size:.75rem;color:hsl(var(--muted-foreground))}\n/* 总览页：API 接入信息卡 */\n.api-access-grid{display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr))}\n.api-access-item{display:flex;flex-direction:column;gap:.35rem;min-width:0}\n.api-access-row{display:flex;align-items:center;gap:.4rem;min-width:0}\n.api-access-code{flex:1;min-width:0;padding:.45rem .65rem;border-radius:var(--radius-sm);background:hsl(var(--muted));border:1px solid hsl(var(--border));font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n\n/* ───────────────────────── 响应式 ───────────────────────── */\n@media (max-width:1023px){\n  .shell{grid-template-columns:minmax(0,1fr)}\n  .sidebar{\n    position:fixed;inset:0 auto 0 0;width:var(--sidebar-w);z-index:40;\n    transform:translateX(-100%);transition:transform .16s ease;\n  }\n  body[data-nav=\"open\"] .sidebar{transform:none;box-shadow:0 0 0 100vmax hsl(222 47% 11% / .45)}\n  .nav-toggle{display:inline-flex}\n  main{padding:1.1rem 1rem 2rem}\n  .topbar{padding:0 .85rem}\n  .kpi-grid,.kpi-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}\n  .tasks-grid,.tasks-grid-2,.api-access-grid{grid-template-columns:minmax(0,1fr)}\n  .acct-dialog .uk-modal-dialog{width:100%}\n}\n@media (max-width:560px){\n  .kpi-grid,.kpi-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}\n  .kpi-value{font-size:1.5rem}\n  .kpi-grid .uk-card-body,.kpi-grid-3 .uk-card-body{padding:1rem}\n  .page-head h1{font-size:1.25rem}\n  .crumb .crumb-root{display:none}\n}\n@media (prefers-reduced-motion:reduce){\n  *{transition:none!important}\n  .nav-progress.is-active::before{animation:none;width:100%;transform:none}\n}\n</style></head><body data-view=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</title><link rel=\"stylesheet\" href=\"/ui/assets/franken/core.min.css\"><link rel=\"stylesheet\" href=\"/ui/assets/franken/utilities.min.css\"><script src=\"/ui/assets/franken/core.iife.js\" defer></script><script src=\"/ui/assets/franken/icon.iife.js\" defer></script><!-- Datastar ships as an ES module (it has a trailing `export`), so it must be\n\t\t     loaded as one. The browser defers modules, so no extra defer is needed. --><script type=\"module\" src=\"/ui/static/datastar.js\"></script><script>\n\t\t\t/* Follow the system preference until the operator makes a choice. A stored\n\t\t\t   choice is already on <html> from the server, so this must not override it. */\n\t\t\t(function () {\n\t\t\t  if (document.cookie.indexOf(\"wb2api_theme=\") !== -1) return;\n\t\t\t  if (window.matchMedia && window.matchMedia(\"(prefers-color-scheme: dark)\").matches) {\n\t\t\t    document.documentElement.classList.add(\"dark\");\n\t\t\t  }\n\t\t\t})();\n\t\t</script><style>\n/* ───────────────────────── 主题令牌（浅色 / 深色） ───────────────────────── */\n:root{\n  /* 官方 zinc light：主色为近黑，整体无彩度 */\n  --background:0 0% 100%; --foreground:240 10% 3.9%;\n  --card:0 0% 100%; --card-foreground:240 10% 3.9%;\n  /* popover/--popover-foreground 是 Franken 弹层（下拉、提示）取的令牌，\n     缺了它 --uk-dropdown-bg 就是未定义的 hsl()，弹层会变透明 */\n  --popover:0 0% 100%; --popover-foreground:240 10% 3.9%;\n  --muted:240 4.8% 95.9%; --muted-foreground:240 3.8% 46.1%;\n  --border:240 5.9% 90%; --input:240 5.9% 90%;\n  --primary:240 5.9% 10%; --primary-foreground:0 0% 98%;\n  --secondary:240 4.8% 95.9%; --secondary-foreground:240 5.9% 10%;\n  --accent:240 4.8% 95.9%; --accent-foreground:240 5.9% 10%;\n  --destructive:0 84.2% 60.2%; --destructive-foreground:0 0% 98%;\n  --ring:240 5.9% 10%;\n  --ok:142 60% 32%; --warn:32 90% 32%; --err:0 72% 45%;\n  --ok-tint:142 60% 95%; --warn-tint:38 92% 95%; --err-tint:0 72% 96%;\n  /* 表单控件与开关的专用令牌：--input 同时被边框和开关轨道取用，深色下\n     15.9% 的轨道和 3.9% 的页面背景几乎同色，所以两处都改用这组变量。 */\n  --field-bg:0 0% 100%; --field-border:240 5.9% 84%;\n  --switch-track:240 4.8% 78%; --switch-track-border:240 5% 68%;\n  --switch-thumb:0 0% 100%;\n  --switch-on:240 5.9% 10%; --switch-thumb-on:0 0% 98%;\n  --sidebar-w:15rem; --radius:14px; --radius-sm:10px;\n  --fs:14.5px;\n  --font:ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",\"Noto Sans SC\",sans-serif;\n  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,\"Liberation Mono\",monospace;\n}\nhtml.dark{\n  /* 官方 zinc dark：无彩度，--primary 为近白 */\n  --background:240 10% 3.9%; --foreground:0 0% 98%;\n  --card:240 10% 5.5%; --card-foreground:0 0% 98%;\n  --popover:240 10% 5.5%; --popover-foreground:0 0% 98%;\n  --muted:240 3.7% 15.9%; --muted-foreground:240 5% 64.9%;\n  --border:240 3.7% 15.9%; --input:240 3.7% 15.9%;\n  --primary:0 0% 98%; --primary-foreground:240 5.9% 10%;\n  --secondary:240 3.7% 15.9%; --secondary-foreground:0 0% 98%;\n  --accent:240 3.7% 15.9%; --accent-foreground:0 0% 98%;\n  --destructive:0 62.8% 30.6%; --destructive-foreground:0 0% 98%;\n  --ok:142 40% 60%; --warn:38 70% 60%; --err:0 65% 62%;\n  --ok-tint:142 30% 16%; --warn-tint:38 45% 16%; --err-tint:0 40% 18%;\n  /* 深色下输入框不再透明叠在卡片上：底色比卡片亮一档，边框 32% 亮度保证\n     能看出边界。开关轨道 30%、旋钮 90%，关=灰轨亮钮，开=亮轨暗钮，\n     与页面背景（3.9%）都有明显区分。 */\n  --field-bg:240 6% 9%; --field-border:240 5% 32%;\n  --switch-track:240 5% 30%; --switch-track-border:240 5% 42%;\n  --switch-thumb:0 0% 90%;\n  --switch-on:0 0% 90%; --switch-thumb-on:240 10% 8%;\n}\n\n/* ───────────────────────── 基础 ───────────────────────── */\n*{box-sizing:border-box}\nhtml{height:100%}\nbody{\n  margin:0;height:100dvh;overflow:hidden;\n  background:hsl(var(--background));color:hsl(var(--foreground));\n  font-family:var(--font);font-size:var(--fs);line-height:1.5;\n  -webkit-font-smoothing:antialiased;\n}\nh1,h2,h3,p,ul,ol,figure{margin:0}\nul,ol{padding:0}\na{color:inherit;text-decoration:none}\n.num{font-variant-numeric:tabular-nums}\n.mono{font-family:var(--mono);font-size:.8rem;font-variant-numeric:tabular-nums}\n.t-ok{color:hsl(var(--ok))} .t-warn{color:hsl(var(--warn))} .t-err{color:hsl(var(--err))}\n.t-dim{color:hsl(var(--muted-foreground))}\n.nowrap{white-space:nowrap}\n\n/* ───────────────────────── 应用骨架 ───────────────────────── */\n.shell{display:grid;grid-template-columns:var(--sidebar-w) minmax(0,1fr);height:100dvh}\nbody[data-view=\"login\"] .shell{grid-template-columns:minmax(0,1fr)}\nbody[data-view=\"login\"] .sidebar,\nbody[data-view=\"login\"] .topbar{display:none}\n\n.sidebar{\n  display:flex;flex-direction:column;min-height:0;height:100dvh;\n  background:hsl(var(--card));border-right:1px solid hsl(var(--border));\n}\n.brand{\n  display:flex;align-items:center;gap:.6rem;flex:none;\n  height:3.5rem;padding:0 1rem;\n  border-bottom:1px solid hsl(var(--border));\n  font-weight:600;letter-spacing:-.01em;\n}\n.brand-mark{\n  flex:none;display:grid;place-items:center;width:1.75rem;height:1.75rem;\n  border-radius:8px;background:hsl(var(--primary));color:hsl(var(--primary-foreground));\n  font-size:.8rem;font-weight:700;\n}\n.nav{flex:1;min-height:0;overflow-y:auto;padding:.75rem .6rem;list-style:none}\n.nav li+li{margin-top:2px}\n.nav a{\n  display:flex;align-items:center;gap:.6rem;\n  padding:.5rem .65rem;border-radius:var(--radius-sm);\n  font-size:.9rem;color:hsl(var(--muted-foreground));\n}\n.nav a:hover{background:hsl(var(--accent));color:hsl(var(--accent-foreground))}\n.nav li.uk-active>a{\n  background:hsl(var(--primary));color:hsl(var(--primary-foreground));font-weight:600;\n}\n.nav-ico{flex:none;opacity:.9}\n\n.content{display:flex;flex-direction:column;min-width:0;min-height:0;height:100dvh}\n.topbar{\n  flex:none;display:flex;align-items:center;gap:.5rem;\n  height:3.5rem;padding:0 1.25rem;\n  background:hsl(var(--card));border-bottom:1px solid hsl(var(--border));\n}\n.topbar form{display:flex;margin:0}\n.crumb{flex:1;min-width:0;display:flex;align-items:center;gap:.4rem;font-size:.85rem;color:hsl(var(--muted-foreground))}\n.crumb b{color:hsl(var(--foreground));font-weight:600}\n.nav-toggle{display:none}\n.avatar-chip{\n  flex:none;display:grid;place-items:center;width:2rem;height:2rem;\n  border-radius:999px;background:hsl(var(--muted));color:hsl(var(--muted-foreground));\n  font-size:.7rem;font-weight:700;border:1px solid hsl(var(--border));\n}\nmain{flex:1;min-height:0;overflow-y:auto;padding:1.5rem 1.75rem 2.5rem}\n.page{display:none}\n.page.active{display:flex;flex-direction:column;min-height:100%}\n.page.active>.fill{flex:1 1 auto}\n.page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:.75rem 1rem;margin-bottom:1.25rem}\n.page-head h1{font-size:1.4rem;font-weight:650;letter-spacing:-.015em;line-height:1.2}\n.page-head p{margin-top:.3rem;font-size:.85rem;color:hsl(var(--muted-foreground))}\n.page-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}\n\n/* ───────────────────────── 卡片 / KPI ───────────────────────── */\n.uk-card{border-radius:var(--radius);box-shadow:none}\n.uk-card-body{padding:1.25rem}\n.card-title{font-size:.95rem;font-weight:600;line-height:1.3}\n.card-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.85rem}\n.kpi-grid{display:grid;gap:1rem;grid-template-columns:repeat(4,minmax(0,1fr))}\n.kpi-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}\n.kpi-label{display:flex;align-items:center;gap:.4rem;font-size:.8rem;color:hsl(var(--muted-foreground))}\n.kpi-value{margin-top:.35rem;font-size:1.75rem;font-weight:650;line-height:1.15;letter-spacing:-.02em;font-variant-numeric:tabular-nums}\n.kpi-sub{margin-top:.35rem;font-size:.78rem;color:hsl(var(--muted-foreground))}\n.stack{display:flex;flex-direction:column;gap:1rem}\n.section-gap{margin-top:1rem}\n\n/* ───────────────────────── 表格 ───────────────────────── */\n.uk-table{--uk-table-cell-padding:.7rem .75rem}\n.uk-table th{\n  font-size:.78rem;font-weight:600;letter-spacing:.01em;\n  color:hsl(var(--muted-foreground));white-space:nowrap;\n}\n.uk-table td{vertical-align:middle}\n.uk-table tbody tr:last-child{border-bottom:0}\n.cell-main{font-weight:500;line-height:1.35}\n.cell-sub{font-size:.75rem;line-height:1.35;color:hsl(var(--muted-foreground))}\n.row-actions{display:flex;align-items:center;justify-content:flex-end;gap:.35rem}\n/* 整行可点（用量表按模型下钻）：行本身是命中区域，光标给出提示。 */\n.row-click{cursor:pointer}\n\n/* ───────────────────────── 徽标 / 标签 ───────────────────────── */\n.uk-label{border-radius:999px;box-shadow:none;font-weight:600;white-space:nowrap}\n.tag{display:inline-flex;align-items:center;gap:.35rem;padding:.15rem .55rem;border-radius:999px;font-size:.75rem;font-weight:600;line-height:1.5;white-space:nowrap;border:1px solid transparent}\n.tag-ok{background:hsl(var(--ok-tint));color:hsl(var(--ok));border-color:hsl(var(--ok) / .28)}\n.tag-warn{background:hsl(var(--warn-tint));color:hsl(var(--warn));border-color:hsl(var(--warn) / .28)}\n.tag-err{background:hsl(var(--err-tint));color:hsl(var(--err));border-color:hsl(var(--err) / .28)}\n.tag-neutral{background:hsl(var(--muted));color:hsl(var(--muted-foreground));border-color:hsl(var(--border))}\n.tag-dot{width:.4rem;height:.4rem;border-radius:999px;background:currentColor;flex:none}\n.chips{display:flex;flex-wrap:wrap;gap:.35rem}\n.chip{\n  display:inline-flex;align-items:center;padding:.15rem .5rem;border-radius:6px;\n  font-family:var(--mono);font-size:.75rem;\n  background:hsl(var(--muted));color:hsl(var(--foreground));border:1px solid hsl(var(--border));\n}\n\n/* ───────────────────────── 表单 ───────────────────────── */\n/* 控件底色比卡片亮/暗一档，边框走 --field-border；两个令牌在 :root 与\n   html.dark 下都有定义，浅色深色都靠变量切换，没有写死颜色。 */\n.uk-input,.uk-select,.uk-textarea{\n  background-color:hsl(var(--field-bg));border-color:hsl(var(--field-border));\n}\n.uk-input::placeholder,.uk-textarea::placeholder{color:hsl(var(--muted-foreground))}\n.uk-input:focus,.uk-select:focus,.uk-textarea:focus{border-color:hsl(var(--ring))}\n/* 深色下开关：Franken 的轨道取 --input、旋钮取 --background，两者都接近\n   背景色，开/关几乎看不出。这里换成专用令牌并提高对比度。 */\n.setting-switch .uk-toggle-switch{\n  --uk-toggle-switch-bg:hsl(var(--switch-track));\n  --uk-toggle-switch-before-bg:hsl(var(--switch-thumb));\n  --uk-form-toggle-switch-shadow:inset 0 0 0 1px hsl(var(--switch-track-border));\n}\n.setting-switch .uk-toggle-switch-primary:checked{\n  --uk-toggle-switch-primary-checked-bg:hsl(var(--switch-on));\n  --uk-toggle-switch-before-bg:hsl(var(--switch-thumb-on));\n}\n\n/* ───────────────────────── 图标库（Lucide，经 Franken uk-icon 渲染） ───────── */\nuk-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;line-height:1}\nuk-icon svg{display:block}\n\n/* ───────────────────────── 下拉（Franken uk-select，替换原生 select） ─────── */\n/* 原生 <select> 的展开项由浏览器绘制，深色主题下无法跟着走；uk-select 自己\n   渲染按钮 + uk-dropdown 弹层，弹层背景取 --popover，深浅色都与主题一致。 */\nuk-select{display:inline-block;vertical-align:middle;max-width:100%;min-width:0}\n/* 触发器是 <button>，宽度和省略号都必须落在按钮上。带 cls-custom=\"uk-input\"\n   时 .uk-input 的 display/padding 特异度更高，所以这里带上 button.uk-input。 */\nuk-select button,\nuk-select button.uk-input{\n  position:relative;display:block;width:100%;max-width:100%;min-width:0;\n  text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;\n  text-overflow:ellipsis;padding-right:1.85rem;\n}\nuk-select button:disabled{opacity:.55;cursor:not-allowed}\nuk-select button>uk-icon,\nuk-select button>[data-uk-drop-parent-icon]{\n  position:absolute;right:.55rem;top:50%;transform:translateY(-50%);\n}\nuk-select uk-icon{opacity:.6}\nuk-select .uk-dropdown{min-width:11rem}\nuk-select .uk-dropdown-nav>li>a{border-radius:var(--radius-sm);font-size:.85rem}\n.ctl-w-full{width:100%}\n.field{display:flex;flex-direction:column;gap:.3rem}\n.field-label{font-size:.8rem;font-weight:500;color:hsl(var(--foreground))}\n/* 图标按钮 + hover 提示 */\n.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:1.9rem;height:1.9rem;\n  border-radius:.55rem;border:1px solid hsl(var(--border));background:hsl(var(--card));\n  color:hsl(var(--muted-foreground));cursor:pointer;position:relative;transition:color .12s,border-color .12s,background .12s}\n.icon-btn:hover{color:hsl(var(--foreground));border-color:hsl(var(--ring));background:hsl(var(--accent))}\n.icon-btn[data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 7px);right:0;\n  white-space:nowrap;background:hsl(var(--foreground));color:hsl(var(--background));padding:.28rem .5rem;\n  border-radius:.4rem;font-size:.72rem;line-height:1.3;z-index:70;box-shadow:0 6px 18px hsl(var(--foreground)/.22);pointer-events:none}\n.icon-btn[data-tip]:hover::before{content:\"\";position:absolute;bottom:calc(100% + 2px);right:.6rem;border:5px solid transparent;\n  border-top-color:hsl(var(--foreground));z-index:70;pointer-events:none}\n\n/* ───────────────────────── 弹层 / 提示 / 空态 / 登录 ───────────────────────── */\n/* Native <dialog> shell shared by the model-availability dialog. The accounts\n   dialog predates it and keeps its own .acct-dialog rules. */\n.ui-dialog{border:0;padding:0;margin:0;background:transparent;color:inherit;width:100%;height:100%;max-width:none;max-height:none;position:fixed;inset:0}\n.ui-dialog::backdrop{background:hsl(222 47% 11% / .55)}\n.ui-dialog .dlg{display:flex;align-items:center;justify-content:center;min-height:100%;padding:1rem}\n.ui-dialog .uk-modal-dialog{width:30rem;max-width:100%;padding:0;margin:0;opacity:1;transform:none;border-radius:var(--radius);border:1px solid hsl(var(--border));background:hsl(var(--card));box-shadow:0 20px 50px hsl(222 47% 11% / .28)}\n.ui-dialog .uk-modal-header{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.25rem .9rem;border-bottom:1px solid hsl(var(--border))}\n.ui-dialog .uk-modal-title{font-size:1rem;font-weight:600}\n.ui-dialog .uk-modal-body{padding:1.1rem 1.25rem 1.35rem}\n/* 二维码块：添加账号第 2 步与登录等待页共用 */\n.acct-qr{display:flex;align-items:flex-start;gap:.9rem;margin-bottom:.85rem;padding:.85rem;border-radius:var(--radius-sm);background:hsl(var(--muted));border:1px solid hsl(var(--border))}\n.acct-qr img{display:block;flex:none;width:8.5rem;height:8.5rem;border-radius:8px;background:#fff;padding:.35rem}\n.acct-qr-side{display:flex;flex-direction:column;gap:.4rem;min-width:0}\n/* 表格底部统计条：模型页、积分页、账号页共用。两段统计各是一个 flex 子项，\n   所以数字和文字不会被拆到两行（窄屏时整段换行）；字号与颜色固定为说明文字，\n   不受页面正文样式影响。 */\n.card-foot-line{display:flex;align-items:center;justify-content:space-between;gap:.3rem 1rem;flex-wrap:wrap;padding:.85rem 1.25rem;border-top:1px solid hsl(var(--border));font-size:.78rem;line-height:1.5;color:hsl(var(--muted-foreground))}\n.card-foot-line b{color:hsl(var(--foreground));font-weight:600}\n.toast-host{position:fixed;left:50%;bottom:1.5rem;transform:translateX(-50%);z-index:90;\n  display:flex;flex-direction:column;gap:.5rem;align-items:center;pointer-events:none}\n/* 局部导航的细进度条：切页期间只加 .is-active，动画完全在 CSS 里。 */\n.nav-progress{position:fixed;top:0;left:0;right:0;height:2px;z-index:120;pointer-events:none;\n  opacity:0;transition:opacity .12s ease}\n.nav-progress.is-active{opacity:1}\n.nav-progress::before{content:\"\";display:block;height:100%;width:30%;\n  background:hsl(var(--primary));animation:nav-progress 1.1s ease-in-out infinite}\n@keyframes nav-progress{0%{transform:translateX(-100%)}100%{transform:translateX(400%)}}\n.empty{display:flex;flex-direction:column;align-items:center;gap:.6rem;padding:3.25rem 1rem;text-align:center}\n.placeholder{display:flex;flex-direction:column;align-items:center;gap:.6rem;padding:3rem 1rem;text-align:center}\n.empty-icon{\n  display:grid;place-items:center;width:3rem;height:3rem;border-radius:999px;\n  background:hsl(var(--muted));color:hsl(var(--muted-foreground));\n}\n.login-wrap{flex:1 1 auto;display:grid;place-items:center;padding:1.5rem 1rem}\nbody[data-view=\"login\"] main{padding:0}\n.login-card{width:100%;max-width:23rem}\n.login-brand{display:flex;align-items:center;gap:.6rem;font-weight:600;margin-bottom:1.25rem}\n\n/* ───────── 账号页 / 任务页（原先内联在页面体里的 <style>） ─────────\n   这些规则原先写在页面组件自己的 <style> 里。切页时 Datastar 用一次 innerHTML\n   写入 #main，而这个写入是「按 fragment 的每个顶层节点各写一次」：页面体若是\n   <style> + <section> 两个顶层节点，前一个（样式表）会被后一个覆盖掉，于是切页\n   之后整页排版退回无样式状态。样式表本身是静态的，放进 shell 这份唯一文档级\n   样式表就不会随局部替换丢失，页面体也保持单根节点。设置页的样式仍留在\n   <section> 内部——那是一个顶层节点，样式随它一起写入，不受这条限制影响。 */\n/* 账号页：添加账号对话框 */\n.acct-dialog{border:0;padding:0;margin:0;background:transparent;color:inherit;width:100%;height:100%;max-width:none;max-height:none;position:fixed;inset:0}\n.acct-dialog::backdrop{background:hsl(222 47% 11% / .55)}\n.acct-dialog .dlg{display:flex;align-items:center;justify-content:center;min-height:100%;padding:1rem}\n.acct-dialog .uk-modal-dialog{width:28rem;max-width:100%;padding:0;margin:0;opacity:1;transform:none;border-radius:var(--radius);border:1px solid hsl(var(--border));background:hsl(var(--card));box-shadow:0 20px 50px hsl(222 47% 11% / .28)}\n.acct-dialog .uk-modal-header{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.25rem .9rem;border-bottom:1px solid hsl(var(--border))}\n.acct-dialog .uk-modal-title{font-size:1rem;font-weight:600}\n.acct-modal-body{padding:1.1rem 1.25rem 1.25rem}\n.acct-steps{justify-content:flex-start;margin:0 0 1rem;padding:0;list-style:none}\n.acct-steps a{color:inherit}\n.acct-foot{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;margin-top:1.1rem;padding-top:.9rem;border-top:1px solid hsl(var(--border))}\n.acct-link{margin-top:.6rem;padding:.55rem .7rem;border-radius:8px;background:hsl(var(--muted));border:1px solid hsl(var(--border));word-break:break-all;font-family:var(--mono);font-size:.75rem}\n.acct-status{margin-top:.85rem;min-height:1.5rem}\n.acct-alert-slot{padding:0 1.25rem}\n.acct-alert-slot:empty{display:none}\n.acct-alert-slot .uk-alert{margin-top:1rem}\n/* 任务页：三张任务卡与两组记录表 */\n.tasks-grid{display:grid;gap:1rem;grid-template-columns:repeat(3,minmax(0,1fr))}\n.tasks-grid-2{display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr))}\n.task-card{display:flex;flex-direction:column;gap:.45rem}\n.task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem}\n.task-actions{display:flex;flex:none;align-items:center;gap:.35rem}\n.task-meta{font-size:.78rem;line-height:1.45;color:hsl(var(--muted-foreground))}\n.tasks-alert-slot{padding:0}\n.tasks-alert-slot:empty{display:none}\n.tasks-alert-slot .uk-alert{margin-bottom:1rem}\n.tasks-hint{display:flex;align-items:center;gap:.35rem;font-size:.75rem;color:hsl(var(--muted-foreground))}\n/* 总览页：API 接入信息卡 */\n.api-access-grid{display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr))}\n.api-access-item{display:flex;flex-direction:column;gap:.35rem;min-width:0}\n.api-access-row{display:flex;align-items:center;gap:.4rem;min-width:0}\n.api-access-code{flex:1;min-width:0;padding:.45rem .65rem;border-radius:var(--radius-sm);background:hsl(var(--muted));border:1px solid hsl(var(--border));font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n\n/* 侧栏底部版本与更新 */\n.sidebar-foot{flex:none;padding:.75rem;border-top:1px solid hsl(var(--border));display:flex;flex-direction:column;gap:.5rem}\n.sidebar-ver{display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.78rem;color:hsl(var(--muted-foreground))}\n.sidebar-ver-num{font-family:var(--mono);color:hsl(var(--foreground));font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.update-kv{display:flex;flex-direction:column;gap:.4rem;margin:0 0 .85rem}\n.update-kv>div{display:flex;justify-content:space-between;gap:1rem;font-size:.82rem}\n.update-kv dt{color:hsl(var(--muted-foreground))}\n.update-kv dd{margin:0;text-align:right;word-break:break-all}\n.update-notes{margin:.65rem 0 0;padding:.65rem .75rem;border-radius:var(--radius-sm);border:1px solid hsl(var(--border));background:hsl(var(--muted));font-family:var(--font);font-size:.78rem;line-height:1.5;max-height:10rem;overflow-y:auto;white-space:pre-wrap;word-break:break-word}\n/* ───────────────────────── 响应式 ───────────────────────── */\n@media (max-width:1023px){\n  .shell{grid-template-columns:minmax(0,1fr)}\n  .sidebar{\n    position:fixed;inset:0 auto 0 0;width:var(--sidebar-w);z-index:40;\n    transform:translateX(-100%);transition:transform .16s ease;\n  }\n  body[data-nav=\"open\"] .sidebar{transform:none;box-shadow:0 0 0 100vmax hsl(222 47% 11% / .45)}\n  .nav-toggle{display:inline-flex}\n  main{padding:1.1rem 1rem 2rem}\n  .topbar{padding:0 .85rem}\n  .kpi-grid,.kpi-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}\n  .tasks-grid,.tasks-grid-2,.api-access-grid{grid-template-columns:minmax(0,1fr)}\n  .acct-dialog .uk-modal-dialog{width:100%}\n}\n@media (max-width:560px){\n  .kpi-grid,.kpi-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}\n  .kpi-value{font-size:1.5rem}\n  .kpi-grid .uk-card-body,.kpi-grid-3 .uk-card-body{padding:1rem}\n  .page-head h1{font-size:1.25rem}\n  .crumb .crumb-root{display:none}\n}\n@media (prefers-reduced-motion:reduce){\n  *{transition:none!important}\n  .nav-progress.is-active::before{animation:none;width:100%;transform:none}\n}\n</style></head><body data-view=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var3 string
 		templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(d.BodyView()).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 388, Col: 31}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 398, Col: 31}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var3)
 		if templ_7745c5c3_Err != nil {
@@ -89,6 +90,10 @@ func Shell(d ShellData, body templ.Component) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		templ_7745c5c3_Err = navList(d).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = SidebarUpdate(d.Update).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -107,7 +112,7 @@ func Shell(d ShellData, body templ.Component) templ.Component {
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression(d.CSRF).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 414, Col: 56}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 425, Col: 56}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
 		if templ_7745c5c3_Err != nil {
@@ -121,7 +126,38 @@ func Shell(d ShellData, body templ.Component) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "</main></div></div><div class=\"toast-host\" id=\"toast-host\" role=\"status\" aria-live=\"polite\"></div><script>\n\t/* The client behaviour the admin UI needs: theme choice, the narrow-screen\n\t   nav, a toast helper for the Datastar actions, and the sign-in status\n\t   helpers described where they are defined. */\n\t(function () {\n\t  var root = document.documentElement;\n\t  var btn = document.getElementById(\"theme-btn\");\n\t  var ico = btn ? btn.querySelector(\"uk-icon\") : null;\n\t  /* The button carries the icon of the theme it switches *to*: a moon while\n\t     the UI is light, a sun while it is dark. The label says the same thing,\n\t     so a screen reader announces the action rather than the current mode. */\n\t  function syncTheme() {\n\t    var dark = root.classList.contains(\"dark\");\n\t    if (ico) ico.setAttribute(\"icon\", dark ? \"sun\" : \"moon\");\n\t    if (btn) btn.setAttribute(\"aria-label\", dark ? \"切换到浅色\" : \"切换到深色\");\n\t  }\n\t  window.wbToggleTheme = function () {\n\t    var dark = !root.classList.contains(\"dark\");\n\t    root.classList.toggle(\"dark\", dark);\n\t    document.cookie = \"wb2api_theme=\" + (dark ? \"dark\" : \"light\") +\n\t      \";path=/;max-age=31536000;SameSite=Lax\";\n\t    syncTheme();\n\t  };\n\t  window.wbToggleNav = function () {\n\t    document.body.dataset.nav = document.body.dataset.nav === \"open\" ? \"\" : \"open\";\n\t  };\n\t  /* uk-select speaks uk-select:input; the pages listen for change. Re-emit\n\t     it as a bubbling change event so the \"按账号筛选\" dropdown keeps\n\t     driving its Datastar @get (the value rides in detail.value). */\n\t  document.addEventListener(\"uk-select:input\", function (evt) {\n\t    var host = evt.target;\n\t    if (!host || host.tagName !== \"UK-SELECT\") return;\n\t    host.dispatchEvent(new CustomEvent(\"change\", {\n\t      bubbles: true,\n\t      detail: evt.detail || { value: host.value }\n\t    }));\n\t  });\n\t  /* Sign-in polling. The vendored Datastar build has no interval event, so\n\t     sign-in rendering schedules one timer that stays put: it clicks the\n\t     hidden #add-login-poll trigger (a normal Datastar @get) every two\n\t     seconds and reads data-state to decide whether to keep going. The\n\t     previous design re-armed the timer from each patched fragment, so one\n\t     patch that failed to apply stopped the page for good while the server\n\t     kept going. This timer survives that: it is armed once, per sign-in, and\n\t     only a terminal state stops it. The upstream call itself happens on the\n\t     server, so a closed dialog cannot lose an approved sign-in. */\n\t  var loginPollGen = 0;\n\t  window.wbPollLogin = function () {\n\t    var gen = ++loginPollGen;\n\t    var tick = function () {\n\t      if (gen !== loginPollGen) return;              // a newer sign-in took over\n\t      var status = document.getElementById(\"add-login-status\");\n\t      if (!status || status.dataset.state !== \"pending\") return;\n\t      var dlg = document.getElementById(\"add-account\");\n\t      if (dlg && !dlg.open) return;                  // dialog closed: stop\n\t      var trigger = document.getElementById(\"add-login-poll\");\n\t      if (!trigger) return;\n\t      trigger.click();\n\t      window.setTimeout(tick, 2000);\n\t    };\n\t    window.setTimeout(tick, 1200);\n\t  };\n\t  /* A finished sign-in needs no click from the operator: close the dialog,\n\t     which reveals the table the same response has just patched. */\n\t  window.wbLoginDone = function () {\n\t    loginPollGen++;\n\t    if (window.wbCloseAdd) window.wbCloseAdd();\n\t    if (window.wbToast) window.wbToast(\"账号已添加，列表已刷新。\");\n\t  };\n\t  /* \"完成\" must not be a silent close: it reads the status the server last\n\t     rendered and says what is actually true. */\n\t  window.wbFinishAdd = function () {\n\t    var status = document.getElementById(\"add-login-status\");\n\t    var state = status ? status.dataset.state : \"\";\n\t    if (state === \"added\") {\n\t      window.wbLoginDone();\n\t      return;\n\t    }\n\t    if (state === \"failed\" || state === \"expired\") {\n\t      window.wbToast(\"这次授权已经结束，点「重新开始」再试一次。\");\n\t      return;\n\t    }\n\t    window.wbToast(\"尚未完成授权，请先在手机或浏览器中确认。\");\n\t  };\n\t  window.wbToast = function (msg) {\n\t    var host = document.getElementById(\"toast-host\");\n\t    if (!host) return;\n\t    host.innerHTML = \"\";\n\t    var el = document.createElement(\"div\");\n\t    el.className = \"uk-alert\";\n\t    var title = document.createElement(\"div\");\n\t    title.className = \"uk-alert-title\";\n\t    title.textContent = msg;\n\t    el.appendChild(title);\n\t    host.appendChild(el);\n\t    setTimeout(function () { host.innerHTML = \"\"; }, 3200);\n\t  };\n\t  /* Native <dialog> pages need JS only to open and close. The element is\n\t     looked up at call time, not at load: a partial navigation replaces the\n\t     page without reloading the document, so a captured node would point at\n\t     a detached dialog. The helpers live here, once, and therefore survive\n\t     every in-page swap. */\n\t  function bindDialog(id, show, close) {\n\t    window[show] = function () {\n\t      var dlg = document.getElementById(id);\n\t      if (!dlg) return;\n\t      if (!dlg.open) dlg.showModal();\n\t      dlg.focus({ preventScroll: true });\n\t    };\n\t    window[close] = function () {\n\t      var dlg = document.getElementById(id);\n\t      if (dlg && dlg.open) dlg.close();\n\t    };\n\t  }\n\t  bindDialog(\"add-account\", \"wbShowAdd\", \"wbCloseAdd\");\n\t  bindDialog(\"delete-account\", \"wbShowDeleteAccount\", \"wbCloseDeleteAccount\");\n\t  bindDialog(\"model-avail\", \"wbShowAvail\", \"wbCloseAvail\");\n\t  bindDialog(\"task-config\", \"wbShowTaskConfig\", \"wbCloseTaskConfig\");\n\t  bindDialog(\"settings-prompt\", \"wbShowSettingsPrompt\", \"wbCloseSettingsPrompt\");\n\t  window.wbCopy = function (text, toastMsg) {\n\t    if (!text) return;\n\t    var done = function (ok) {\n\t      if (window.wbToast) window.wbToast(ok ? toastMsg : \"复制失败，请手动选中复制。\");\n\t    };\n\t    if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {\n\t      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });\n\t      return;\n\t    }\n\t    try {\n\t      var ta = document.createElement(\"textarea\");\n\t      ta.value = text;\n\t      ta.setAttribute(\"readonly\", \"\");\n\t      ta.style.position = \"fixed\";\n\t      ta.style.opacity = \"0\";\n\t      document.body.appendChild(ta);\n\t      ta.select();\n\t      var ok = document.execCommand(\"copy\");\n\t      ta.remove();\n\t      done(ok);\n\t    } catch (e) {\n\t      done(false);\n\t    }\n\t  };\n\t  window.wbCopyText = function (id, toastMsg) {\n\t    var el = document.getElementById(id);\n\t    if (el) window.wbCopy((el.textContent || \"\").trim(), toastMsg);\n\t  };\n\t  window.wbCopyDataset = function (id, key, toastMsg) {\n\t    var el = document.getElementById(id);\n\t    if (el && el.dataset) window.wbCopy(el.dataset[key] || \"\", toastMsg);\n\t  };\n\t  window.wbToggleAPIKey = function (btn) {\n\t    var el = document.getElementById(\"api-key-display\");\n\t    if (!el || !el.dataset || !el.dataset.raw) return;\n\t    var shown = el.dataset.shown === \"1\";\n\t    el.dataset.shown = shown ? \"0\" : \"1\";\n\t    el.textContent = shown ? (el.dataset.masked || \"\") : el.dataset.raw;\n\t    var ico = btn ? btn.querySelector(\"uk-icon\") : null;\n\t    if (ico) ico.setAttribute(\"icon\", shown ? \"eye\" : \"eye-off\");\n\t    if (btn) btn.setAttribute(\"aria-label\", shown ? \"显示 API 密钥\" : \"隐藏 API 密钥\");\n\t  };\n\t  window.wbAskDeleteAccount = function (btn) {\n\t    var dlg = document.getElementById(\"delete-account\");\n\t    if (!dlg || !btn) return;\n\t    var uid = btn.getAttribute(\"data-uid\") || \"\";\n\t    var name = btn.getAttribute(\"data-name\") || uid;\n\t    dlg.dataset.uid = uid;\n\t    var nameEl = document.getElementById(\"delete-account-name\");\n\t    var uidEl = document.getElementById(\"delete-account-uid\");\n\t    if (nameEl) nameEl.textContent = name;\n\t    if (uidEl) uidEl.textContent = uid;\n\t    if (window.wbShowDeleteAccount) window.wbShowDeleteAccount();\n\t  };\n\t  window.wbConfirmDeleteAccount = function () {\n\t    var dlg = document.getElementById(\"delete-account\");\n\t    var uid = dlg && dlg.dataset ? dlg.dataset.uid : \"\";\n\t    if (window.wbCloseDeleteAccount) window.wbCloseDeleteAccount();\n\t    if (!uid) return;\n\t    var trigger = document.getElementById(\"del-go-\" + uid);\n\t    if (trigger) trigger.click();\n\t  };\n\t  /* Settings chip editor. The listeners are delegated from the document so\n\t     they keep working after a save replaces the form and after a partial\n\t     navigation replaces the page. */\n\t  (function () {\n\t    function parts(el) {\n\t      var wrap = el.closest(\"[data-chip-box]\");\n\t      if (!wrap) return null;\n\t      var box = document.getElementById(wrap.dataset.chipBox);\n\t      var input = wrap.querySelector(\"[data-chip-input]\");\n\t      if (!box || !input) return null;\n\t      return { box: box, input: input };\n\t    }\n\t    function addChip(el) {\n\t      var found = parts(el);\n\t      if (!found) return;\n\t      var box = found.box, input = found.input;\n\t      var v = (input.value || \"\").trim();\n\t      if (!v) return;\n\t      if (box.dataset.numeric === \"1\" && !/^\\d{1,2}$/.test(v)) { input.value = \"\"; return; }\n\t      var hidden = box.querySelectorAll('input[type=\"hidden\"]');\n\t      for (var i = 0; i < hidden.length; i++) {\n\t        if (hidden[i].value === v) { input.value = \"\"; return; }\n\t      }\n\t      var empty = box.querySelector(\".chip-empty\");\n\t      if (empty) empty.remove();\n\t      var chip = document.createElement(\"span\");\n\t      chip.className = \"chip\";\n\t      chip.appendChild(document.createTextNode(v));\n\t      var field = document.createElement(\"input\");\n\t      field.type = \"hidden\";\n\t      field.name = box.dataset.name;\n\t      field.value = v;\n\t      chip.appendChild(field);\n\t      var x = document.createElement(\"button\");\n\t      x.type = \"button\";\n\t      x.className = \"chip-x\";\n\t      x.setAttribute(\"aria-label\", \"移除 \" + v);\n\t      x.setAttribute(\"data-remove-chip\", \"\");\n\t      x.textContent = \"\\u00d7\";\n\t      chip.appendChild(x);\n\t      box.appendChild(chip);\n\t      input.value = \"\";\n\t      input.focus();\n\t    }\n\t    document.addEventListener(\"click\", function (e) {\n\t      var t = e.target;\n\t      if (!t || !t.closest) return;\n\t      var add = t.closest(\"[data-add-chip]\");\n\t      if (add) { addChip(add); return; }\n\t      var rm = t.closest(\"[data-remove-chip]\");\n\t      if (rm) { var chip = rm.closest(\".chip\"); if (chip) chip.remove(); }\n\t    });\n\t    document.addEventListener(\"keydown\", function (e) {\n\t      if (e.key !== \"Enter\" || !e.target.matches(\"[data-chip-input]\")) return;\n\t      e.preventDefault();\n\t      addChip(e.target);\n\t    });\n\t  })();\n\t  /* Settings pair editor (the from/to rewrite table). Same delegated\n\t     pattern as the chip editor: a row is two plain inputs named\n\t     \"<prefix>.from\" and \"<prefix>.to\", submitted as two repeated fields in\n\t     DOM order. Deleting a row removes both halves, so the server never has\n\t     to renumber anything, and a save that replaces the form keeps working\n\t     because the listeners live on the document. */\n\t  (function () {\n\t    function pairInput(name, placeholder) {\n\t      var i = document.createElement(\"input\");\n\t      i.className = \"uk-input uk-form-small\";\n\t      i.type = \"text\";\n\t      i.name = name;\n\t      i.placeholder = placeholder;\n\t      return i;\n\t    }\n\t    function addPairRow(btn) {\n\t      var box = document.getElementById(btn.dataset.pairBox);\n\t      if (!box) return;\n\t      var prefix = box.dataset.pairPrefix;\n\t      if (!prefix) return;\n\t      var row = document.createElement(\"div\");\n\t      row.className = \"pair-row\";\n\t      row.setAttribute(\"data-pair-row\", \"\");\n\t      row.appendChild(pairInput(prefix + \".from\", \"原串\"));\n\t      var arrow = document.createElement(\"span\");\n\t      arrow.className = \"pair-arrow\";\n\t      arrow.setAttribute(\"aria-hidden\", \"true\");\n\t      arrow.textContent = \"\\u2192\";\n\t      row.appendChild(arrow);\n\t      row.appendChild(pairInput(prefix + \".to\", \"替换串\"));\n\t      var x = document.createElement(\"button\");\n\t      x.type = \"button\";\n\t      x.className = \"chip-x\";\n\t      x.setAttribute(\"data-remove-pair\", \"\");\n\t      x.setAttribute(\"aria-label\", \"删除这一条\");\n\t      x.textContent = \"\\u00d7\";\n\t      row.appendChild(x);\n\t      box.appendChild(row);\n\t      var first = row.querySelector(\"input\");\n\t      if (first) first.focus();\n\t    }\n\t    document.addEventListener(\"click\", function (e) {\n\t      var t = e.target;\n\t      if (!t || !t.closest) return;\n\t      var add = t.closest(\"[data-add-pair]\");\n\t      if (add) { addPairRow(add); return; }\n\t      var rm = t.closest(\"[data-remove-pair]\");\n\t      if (rm) { var row = rm.closest(\"[data-pair-row]\"); if (row) row.remove(); }\n\t    });\n\t  })();\n\t  /* Icon repair. Franken's <uk-icon> is a Lit element: it builds its <svg>\n\t     once, on its first update, and keeps it as a child of itself. A morph\n\t     merge rewrites an existing subtree from parsed HTML, and the incoming\n\t     markup has an empty <uk-icon> — so idiomorph removes that <svg> behind\n\t     Lit's back. Lit is not told, and asking it for another update does not\n\t     help either: lit-html sees the same node it already committed and\n\t     decides nothing changed. That is the sidebar losing every icon after\n\t     the first click. Replacing the emptied element with a fresh one makes\n\t     the browser upgrade it from scratch, which is the only way to get the\n\t     glyph back without touching the icon library or inventing markup.\n\t     The observer covers every merge mode and every page, not the\n\t     navigation path alone; the WeakSet keeps a glyph that cannot render at\n\t     all (a typo in an icon name) from being retried in a loop. */\n\t  var iconRetried = new WeakSet();\n\t  window.wbRepairIcons = function () {\n\t    var icons = document.querySelectorAll(\"uk-icon\");\n\t    for (var i = 0; i < icons.length; i++) {\n\t      var el = icons[i];\n\t      /* A rendered icon holds its <svg>; that is also the signal to forget\n\t         an earlier repair, so the next morph can be repaired again. */\n\t      if (el.firstElementChild) { iconRetried.delete(el); continue; }\n\t      if (iconRetried.has(el)) continue;   // one attempt produced no glyph\n\t      if (!el.hasUpdated) continue;        // Lit upgrades on insertion\n\t      var fresh = el.cloneNode(false);\n\t      iconRetried.add(fresh);\n\t      el.replaceWith(fresh);\n\t    }\n\t  };\n\t  new MutationObserver(function () { window.wbRepairIcons(); })\n\t    .observe(document.body, { childList: true, subtree: true });\n\t  /* Sidebar navigation. A click is a Datastar @get: the server answers\n\t     with patch events for #main, #nav and the breadcrumb, so the document,\n\t     the theme and every helper above survive. The browser's own navigation\n\t     is the one thing that would replace the document — it is what this\n\t     removes. */\n\t  var navProgress = document.getElementById(\"nav-progress\");\n\t  var navTimer = 0;\n\t  var navPending = null;   // {href, view, push, failed, elId}\n\t  var navReplay = false;   // the next click replays a popstate entry\n\t  function navStart() {\n\t    window.clearTimeout(navTimer);\n\t    if (navProgress) navProgress.classList.add(\"is-active\");\n\t    navTimer = window.setTimeout(function () {\n\t      if (navPending) navFail(\"页面加载超时，请刷新重试。\");\n\t    }, 15000);\n\t  }\n\t  function navStop() {\n\t    window.clearTimeout(navTimer);\n\t    if (navProgress) navProgress.classList.remove(\"is-active\");\n\t  }\n\t  function navFail(msg) {\n\t    if (navPending) navPending.failed = true;\n\t    navStop();\n\t    window.wbToast(msg);\n\t  }\n\t  document.addEventListener(\"click\", function (evt) {\n\t    if (evt.button !== 0 || evt.metaKey || evt.ctrlKey || evt.shiftKey || evt.altKey) return;\n\t    var link = evt.target && evt.target.closest ? evt.target.closest(\"a[data-nav-view]\") : null;\n\t    if (!link) return;\n\t    evt.preventDefault();\n\t    navPending = {\n\t      href: link.getAttribute(\"href\"),\n\t      view: link.getAttribute(\"data-nav-view\"),\n\t      push: !navReplay,\n\t      failed: false,\n\t      elId: link.id\n\t    };\n\t    navReplay = false;\n\t    navStart();\n\t  }, true);\n\t  document.addEventListener(\"datastar-sse\", function (evt) {\n\t    var detail = evt.detail || {};\n\t    /* An expired session answers any fragment request with 401. There is\n\t       no page to patch into, so leave the partial flow and load the login\n\t       document instead of leaving the operator on a stale view. */\n\t    if (detail.type === \"error\" && detail.argsRaw && String(detail.argsRaw.status) === \"401\") {\n\t      navPending = null;\n\t      navStop();\n\t      window.location.assign(\"/ui/login\");\n\t      return;\n\t    }\n\t    if (!navPending || detail.elId !== navPending.elId) return;\n\t    if (detail.type === \"error\") {\n\t      navFail(\"页面加载失败，请刷新重试。\");\n\t      return;\n\t    }\n\t    if (detail.type !== \"finished\") return;\n\t    var p = navPending;\n\t    navPending = null;\n\t    navStop();\n\t    if (p.failed) return;\n\t    /* The stream ended; the patches are already applied. #nav carries the\n\t       view it was rendered for, which separates a landed navigation from a\n\t       response the browser did not process as patch events. */\n\t    var nav = document.getElementById(\"nav\");\n\t    if (!nav || nav.getAttribute(\"data-view\") !== p.view) {\n\t      window.wbToast(\"页面加载失败，请刷新重试。\");\n\t      return;\n\t    }\n\t    var title = nav.getAttribute(\"data-doc-title\");\n\t    if (title) document.title = title;\n\t    /* A click on the entry that is already current is a refresh, not a new\n\t       history entry. */\n\t    if (p.push && p.href !== window.location.pathname + window.location.search) {\n\t      window.history.pushState({ view: p.view }, \"\", p.href);\n\t    }\n\t    var main = document.getElementById(\"main\");\n\t    if (main) main.scrollTop = 0;\n\t  });\n\t  /* Back/forward re-fetches the page for the addressed entry instead of\n\t     reloading the document. A history entry without a sidebar entry (the\n\t     login page, a sub-page opened directly) falls back to a full load. */\n\t  window.addEventListener(\"popstate\", function () {\n\t    var path = window.location.pathname;\n\t    var view = path.indexOf(\"/ui/\") === 0 ? path.slice(4) : \"\";\n\t    var link = view ? document.getElementById(\"nav-link-\" + view) : null;\n\t    /* A query string means the entry addresses page state (the credits\n\t       account filter), not a bare view: restore those with a full load. */\n\t    if (!link || link.getAttribute(\"href\") !== path || window.location.search !== \"\") {\n\t      window.location.reload();\n\t      return;\n\t    }\n\t    navReplay = true;\n\t    navPending = { href: path, view: view, push: false, failed: false, elId: link.id };\n\t    navStart();\n\t    link.click();\n\t  });\n\t  syncTheme();\n\t})();\n</script></body></html>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "</main></div></div>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if d.BodyView() == "app" {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<dialog id=\"update-dialog\" class=\"ui-dialog\" aria-labelledby=\"update-dialog-title\"><div class=\"dlg\"><div class=\"uk-modal-dialog\"><div class=\"uk-modal-header\"><div class=\"uk-modal-title\" id=\"update-dialog-title\">版本与更新</div><button type=\"button\" class=\"uk-btn uk-btn-ghost uk-btn-sm uk-btn-icon\" aria-label=\"关闭\" onclick=\"wbCloseUpdate()\">✕</button></div><div class=\"uk-modal-body\"><form id=\"update-csrf\" hidden><input type=\"hidden\" name=\"csrf\" value=\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var5 string
+			templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(d.CSRF).Resolve(ctx)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 446, Col: 88}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "\"></form><span id=\"update-check-trigger\" hidden data-on-click=\"@post('/ui/update/check', {contentType: 'form', selector: '#update-csrf'})\"></span> <span id=\"update-poll-trigger\" hidden data-on-click=\"@get('/ui/update/status')\"></span>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = UpdatePanel(d.Update).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "</div></div></div></dialog>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "<div class=\"toast-host\" id=\"toast-host\" role=\"status\" aria-live=\"polite\"></div><script>\n\t/* The client behaviour the admin UI needs: theme choice, the narrow-screen\n\t   nav, a toast helper for the Datastar actions, and the sign-in status\n\t   helpers described where they are defined. */\n\t(function () {\n\t  var root = document.documentElement;\n\t  var btn = document.getElementById(\"theme-btn\");\n\t  var ico = btn ? btn.querySelector(\"uk-icon\") : null;\n\t  /* The button carries the icon of the theme it switches *to*: a moon while\n\t     the UI is light, a sun while it is dark. The label says the same thing,\n\t     so a screen reader announces the action rather than the current mode. */\n\t  function syncTheme() {\n\t    var dark = root.classList.contains(\"dark\");\n\t    if (ico) ico.setAttribute(\"icon\", dark ? \"sun\" : \"moon\");\n\t    if (btn) btn.setAttribute(\"aria-label\", dark ? \"切换到浅色\" : \"切换到深色\");\n\t  }\n\t  window.wbToggleTheme = function () {\n\t    var dark = !root.classList.contains(\"dark\");\n\t    root.classList.toggle(\"dark\", dark);\n\t    document.cookie = \"wb2api_theme=\" + (dark ? \"dark\" : \"light\") +\n\t      \";path=/;max-age=31536000;SameSite=Lax\";\n\t    syncTheme();\n\t  };\n\t  window.wbToggleNav = function () {\n\t    document.body.dataset.nav = document.body.dataset.nav === \"open\" ? \"\" : \"open\";\n\t  };\n\t  /* uk-select speaks uk-select:input; the pages listen for change. Re-emit\n\t     it as a bubbling change event so the \"按账号筛选\" dropdown keeps\n\t     driving its Datastar @get (the value rides in detail.value). */\n\t  document.addEventListener(\"uk-select:input\", function (evt) {\n\t    var host = evt.target;\n\t    if (!host || host.tagName !== \"UK-SELECT\") return;\n\t    host.dispatchEvent(new CustomEvent(\"change\", {\n\t      bubbles: true,\n\t      detail: evt.detail || { value: host.value }\n\t    }));\n\t  });\n\t  /* Sign-in polling. The vendored Datastar build has no interval event, so\n\t     sign-in rendering schedules one timer that stays put: it clicks the\n\t     hidden #add-login-poll trigger (a normal Datastar @get) every two\n\t     seconds and reads data-state to decide whether to keep going. The\n\t     previous design re-armed the timer from each patched fragment, so one\n\t     patch that failed to apply stopped the page for good while the server\n\t     kept going. This timer survives that: it is armed once, per sign-in, and\n\t     only a terminal state stops it. The upstream call itself happens on the\n\t     server, so a closed dialog cannot lose an approved sign-in. */\n\t  var loginPollGen = 0;\n\t  window.wbPollLogin = function () {\n\t    var gen = ++loginPollGen;\n\t    var tick = function () {\n\t      if (gen !== loginPollGen) return;              // a newer sign-in took over\n\t      var status = document.getElementById(\"add-login-status\");\n\t      if (!status || status.dataset.state !== \"pending\") return;\n\t      var dlg = document.getElementById(\"add-account\");\n\t      if (dlg && !dlg.open) return;                  // dialog closed: stop\n\t      var trigger = document.getElementById(\"add-login-poll\");\n\t      if (!trigger) return;\n\t      trigger.click();\n\t      window.setTimeout(tick, 2000);\n\t    };\n\t    window.setTimeout(tick, 1200);\n\t  };\n\t  /* A finished sign-in needs no click from the operator: close the dialog,\n\t     which reveals the table the same response has just patched. */\n\t  window.wbLoginDone = function () {\n\t    loginPollGen++;\n\t    if (window.wbCloseAdd) window.wbCloseAdd();\n\t    if (window.wbToast) window.wbToast(\"账号已添加，列表已刷新。\");\n\t  };\n\t  /* \"完成\" must not be a silent close: it reads the status the server last\n\t     rendered and says what is actually true. */\n\t  window.wbFinishAdd = function () {\n\t    var status = document.getElementById(\"add-login-status\");\n\t    var state = status ? status.dataset.state : \"\";\n\t    if (state === \"added\") {\n\t      window.wbLoginDone();\n\t      return;\n\t    }\n\t    if (state === \"failed\" || state === \"expired\") {\n\t      window.wbToast(\"这次授权已经结束，点「重新开始」再试一次。\");\n\t      return;\n\t    }\n\t    window.wbToast(\"尚未完成授权，请先在手机或浏览器中确认。\");\n\t  };\n\t  window.wbToast = function (msg) {\n\t    var host = document.getElementById(\"toast-host\");\n\t    if (!host) return;\n\t    host.innerHTML = \"\";\n\t    var el = document.createElement(\"div\");\n\t    el.className = \"uk-alert\";\n\t    var title = document.createElement(\"div\");\n\t    title.className = \"uk-alert-title\";\n\t    title.textContent = msg;\n\t    el.appendChild(title);\n\t    host.appendChild(el);\n\t    setTimeout(function () { host.innerHTML = \"\"; }, 3200);\n\t  };\n\t  /* Native <dialog> pages need JS only to open and close. The element is\n\t     looked up at call time, not at load: a partial navigation replaces the\n\t     page without reloading the document, so a captured node would point at\n\t     a detached dialog. The helpers live here, once, and therefore survive\n\t     every in-page swap. */\n\t  function bindDialog(id, show, close) {\n\t    window[show] = function () {\n\t      var dlg = document.getElementById(id);\n\t      if (!dlg) return;\n\t      if (!dlg.open) dlg.showModal();\n\t      dlg.focus({ preventScroll: true });\n\t    };\n\t    window[close] = function () {\n\t      var dlg = document.getElementById(id);\n\t      if (dlg && dlg.open) dlg.close();\n\t    };\n\t  }\n\t  bindDialog(\"add-account\", \"wbShowAdd\", \"wbCloseAdd\");\n\t  bindDialog(\"delete-account\", \"wbShowDeleteAccount\", \"wbCloseDeleteAccount\");\n\t  bindDialog(\"model-avail\", \"wbShowAvail\", \"wbCloseAvail\");\n\t  bindDialog(\"task-config\", \"wbShowTaskConfig\", \"wbCloseTaskConfig\");\n\t  bindDialog(\"settings-prompt\", \"wbShowSettingsPrompt\", \"wbCloseSettingsPrompt\");\n\t  bindDialog(\"update-dialog\", \"wbShowUpdate\", \"wbCloseUpdate\");\n\t  window.wbOpenUpdate = function () {\n\t    if (window.wbShowUpdate) window.wbShowUpdate();\n\t    var panel = document.getElementById(\"update-panel\");\n\t    if (panel && panel.dataset.checked !== \"1\" && panel.dataset.busy !== \"1\") {\n\t      var trigger = document.getElementById(\"update-check-trigger\");\n\t      if (trigger) trigger.click();\n\t    }\n\t  };\n\t  var updatePollGen = 0;\n\t  window.wbPollUpdate = function () {\n\t    var gen = ++updatePollGen;\n\t    var tick = function () {\n\t      if (gen !== updatePollGen) return;\n\t      var panel = document.getElementById(\"update-panel\");\n\t      if (!panel || panel.dataset.busy !== \"1\") return;\n\t      var trigger = document.getElementById(\"update-poll-trigger\");\n\t      if (!trigger) return;\n\t      trigger.click();\n\t      window.setTimeout(tick, 700);\n\t    };\n\t    window.setTimeout(tick, 700);\n\t  };\n\t  var restartWaiting = false;\n\t  window.wbWaitForRestart = function () {\n\t    if (restartWaiting) return;\n\t    restartWaiting = true;\n\t    updatePollGen++;\n\t    var deadline = Date.now() + 45000;\n\t    var probe = function () {\n\t      if (Date.now() > deadline) {\n\t        restartWaiting = false;\n\t        if (window.wbToast) window.wbToast(\"网关仍在重启，请稍后手动刷新页面。\");\n\t        return;\n\t      }\n\t      fetch(\"/ui/login\", { method: \"GET\", cache: \"no-store\", credentials: \"same-origin\" })\n\t        .then(function (res) {\n\t          if (res && res.status < 500) {\n\t            window.location.reload();\n\t            return;\n\t          }\n\t          window.setTimeout(probe, 1000);\n\t        })\n\t        .catch(function () {\n\t          window.setTimeout(probe, 1000);\n\t        });\n\t    };\n\t    window.setTimeout(probe, 1400);\n\t  };\n\t  window.wbCopy = function (text, toastMsg) {\n\t    if (!text) return;\n\t    var done = function (ok) {\n\t      if (window.wbToast) window.wbToast(ok ? toastMsg : \"复制失败，请手动选中复制。\");\n\t    };\n\t    if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {\n\t      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });\n\t      return;\n\t    }\n\t    try {\n\t      var ta = document.createElement(\"textarea\");\n\t      ta.value = text;\n\t      ta.setAttribute(\"readonly\", \"\");\n\t      ta.style.position = \"fixed\";\n\t      ta.style.opacity = \"0\";\n\t      document.body.appendChild(ta);\n\t      ta.select();\n\t      var ok = document.execCommand(\"copy\");\n\t      ta.remove();\n\t      done(ok);\n\t    } catch (e) {\n\t      done(false);\n\t    }\n\t  };\n\t  window.wbCopyText = function (id, toastMsg) {\n\t    var el = document.getElementById(id);\n\t    if (el) window.wbCopy((el.textContent || \"\").trim(), toastMsg);\n\t  };\n\t  window.wbCopyDataset = function (id, key, toastMsg) {\n\t    var el = document.getElementById(id);\n\t    if (el && el.dataset) window.wbCopy(el.dataset[key] || \"\", toastMsg);\n\t  };\n\t  window.wbToggleAPIKey = function (btn) {\n\t    var el = document.getElementById(\"api-key-display\");\n\t    if (!el || !el.dataset || !el.dataset.raw) return;\n\t    var shown = el.dataset.shown === \"1\";\n\t    el.dataset.shown = shown ? \"0\" : \"1\";\n\t    el.textContent = shown ? (el.dataset.masked || \"\") : el.dataset.raw;\n\t    var ico = btn ? btn.querySelector(\"uk-icon\") : null;\n\t    if (ico) ico.setAttribute(\"icon\", shown ? \"eye\" : \"eye-off\");\n\t    if (btn) btn.setAttribute(\"aria-label\", shown ? \"显示 API 密钥\" : \"隐藏 API 密钥\");\n\t  };\n\t  window.wbAskDeleteAccount = function (btn) {\n\t    var dlg = document.getElementById(\"delete-account\");\n\t    if (!dlg || !btn) return;\n\t    var uid = btn.getAttribute(\"data-uid\") || \"\";\n\t    var name = btn.getAttribute(\"data-name\") || uid;\n\t    dlg.dataset.uid = uid;\n\t    var nameEl = document.getElementById(\"delete-account-name\");\n\t    var uidEl = document.getElementById(\"delete-account-uid\");\n\t    if (nameEl) nameEl.textContent = name;\n\t    if (uidEl) uidEl.textContent = uid;\n\t    if (window.wbShowDeleteAccount) window.wbShowDeleteAccount();\n\t  };\n\t  window.wbConfirmDeleteAccount = function () {\n\t    var dlg = document.getElementById(\"delete-account\");\n\t    var uid = dlg && dlg.dataset ? dlg.dataset.uid : \"\";\n\t    if (window.wbCloseDeleteAccount) window.wbCloseDeleteAccount();\n\t    if (!uid) return;\n\t    var trigger = document.getElementById(\"del-go-\" + uid);\n\t    if (trigger) trigger.click();\n\t  };\n\t  /* Settings chip editor. The listeners are delegated from the document so\n\t     they keep working after a save replaces the form and after a partial\n\t     navigation replaces the page. */\n\t  (function () {\n\t    function parts(el) {\n\t      var wrap = el.closest(\"[data-chip-box]\");\n\t      if (!wrap) return null;\n\t      var box = document.getElementById(wrap.dataset.chipBox);\n\t      var input = wrap.querySelector(\"[data-chip-input]\");\n\t      if (!box || !input) return null;\n\t      return { box: box, input: input };\n\t    }\n\t    function addChip(el) {\n\t      var found = parts(el);\n\t      if (!found) return;\n\t      var box = found.box, input = found.input;\n\t      var v = (input.value || \"\").trim();\n\t      if (!v) return;\n\t      if (box.dataset.numeric === \"1\" && !/^\\d{1,2}$/.test(v)) { input.value = \"\"; return; }\n\t      var hidden = box.querySelectorAll('input[type=\"hidden\"]');\n\t      for (var i = 0; i < hidden.length; i++) {\n\t        if (hidden[i].value === v) { input.value = \"\"; return; }\n\t      }\n\t      var empty = box.querySelector(\".chip-empty\");\n\t      if (empty) empty.remove();\n\t      var chip = document.createElement(\"span\");\n\t      chip.className = \"chip\";\n\t      chip.appendChild(document.createTextNode(v));\n\t      var field = document.createElement(\"input\");\n\t      field.type = \"hidden\";\n\t      field.name = box.dataset.name;\n\t      field.value = v;\n\t      chip.appendChild(field);\n\t      var x = document.createElement(\"button\");\n\t      x.type = \"button\";\n\t      x.className = \"chip-x\";\n\t      x.setAttribute(\"aria-label\", \"移除 \" + v);\n\t      x.setAttribute(\"data-remove-chip\", \"\");\n\t      x.textContent = \"\\u00d7\";\n\t      chip.appendChild(x);\n\t      box.appendChild(chip);\n\t      input.value = \"\";\n\t      input.focus();\n\t    }\n\t    document.addEventListener(\"click\", function (e) {\n\t      var t = e.target;\n\t      if (!t || !t.closest) return;\n\t      var add = t.closest(\"[data-add-chip]\");\n\t      if (add) { addChip(add); return; }\n\t      var rm = t.closest(\"[data-remove-chip]\");\n\t      if (rm) { var chip = rm.closest(\".chip\"); if (chip) chip.remove(); }\n\t    });\n\t    document.addEventListener(\"keydown\", function (e) {\n\t      if (e.key !== \"Enter\" || !e.target.matches(\"[data-chip-input]\")) return;\n\t      e.preventDefault();\n\t      addChip(e.target);\n\t    });\n\t  })();\n\t  /* Settings pair editor (the from/to rewrite table). Same delegated\n\t     pattern as the chip editor: a row is two plain inputs named\n\t     \"<prefix>.from\" and \"<prefix>.to\", submitted as two repeated fields in\n\t     DOM order. Deleting a row removes both halves, so the server never has\n\t     to renumber anything, and a save that replaces the form keeps working\n\t     because the listeners live on the document. */\n\t  (function () {\n\t    function pairInput(name, placeholder) {\n\t      var i = document.createElement(\"input\");\n\t      i.className = \"uk-input uk-form-small\";\n\t      i.type = \"text\";\n\t      i.name = name;\n\t      i.placeholder = placeholder;\n\t      return i;\n\t    }\n\t    function addPairRow(btn) {\n\t      var box = document.getElementById(btn.dataset.pairBox);\n\t      if (!box) return;\n\t      var prefix = box.dataset.pairPrefix;\n\t      if (!prefix) return;\n\t      var row = document.createElement(\"div\");\n\t      row.className = \"pair-row\";\n\t      row.setAttribute(\"data-pair-row\", \"\");\n\t      row.appendChild(pairInput(prefix + \".from\", \"原串\"));\n\t      var arrow = document.createElement(\"span\");\n\t      arrow.className = \"pair-arrow\";\n\t      arrow.setAttribute(\"aria-hidden\", \"true\");\n\t      arrow.textContent = \"\\u2192\";\n\t      row.appendChild(arrow);\n\t      row.appendChild(pairInput(prefix + \".to\", \"替换串\"));\n\t      var x = document.createElement(\"button\");\n\t      x.type = \"button\";\n\t      x.className = \"chip-x\";\n\t      x.setAttribute(\"data-remove-pair\", \"\");\n\t      x.setAttribute(\"aria-label\", \"删除这一条\");\n\t      x.textContent = \"\\u00d7\";\n\t      row.appendChild(x);\n\t      box.appendChild(row);\n\t      var first = row.querySelector(\"input\");\n\t      if (first) first.focus();\n\t    }\n\t    document.addEventListener(\"click\", function (e) {\n\t      var t = e.target;\n\t      if (!t || !t.closest) return;\n\t      var add = t.closest(\"[data-add-pair]\");\n\t      if (add) { addPairRow(add); return; }\n\t      var rm = t.closest(\"[data-remove-pair]\");\n\t      if (rm) { var row = rm.closest(\"[data-pair-row]\"); if (row) row.remove(); }\n\t    });\n\t  })();\n\t  /* Icon repair. Franken's <uk-icon> is a Lit element: it builds its <svg>\n\t     once, on its first update, and keeps it as a child of itself. A morph\n\t     merge rewrites an existing subtree from parsed HTML, and the incoming\n\t     markup has an empty <uk-icon> — so idiomorph removes that <svg> behind\n\t     Lit's back. Lit is not told, and asking it for another update does not\n\t     help either: lit-html sees the same node it already committed and\n\t     decides nothing changed. That is the sidebar losing every icon after\n\t     the first click. Replacing the emptied element with a fresh one makes\n\t     the browser upgrade it from scratch, which is the only way to get the\n\t     glyph back without touching the icon library or inventing markup.\n\t     The observer covers every merge mode and every page, not the\n\t     navigation path alone; the WeakSet keeps a glyph that cannot render at\n\t     all (a typo in an icon name) from being retried in a loop. */\n\t  var iconRetried = new WeakSet();\n\t  window.wbRepairIcons = function () {\n\t    var icons = document.querySelectorAll(\"uk-icon\");\n\t    for (var i = 0; i < icons.length; i++) {\n\t      var el = icons[i];\n\t      /* A rendered icon holds its <svg>; that is also the signal to forget\n\t         an earlier repair, so the next morph can be repaired again. */\n\t      if (el.firstElementChild) { iconRetried.delete(el); continue; }\n\t      if (iconRetried.has(el)) continue;   // one attempt produced no glyph\n\t      if (!el.hasUpdated) continue;        // Lit upgrades on insertion\n\t      var fresh = el.cloneNode(false);\n\t      iconRetried.add(fresh);\n\t      el.replaceWith(fresh);\n\t    }\n\t  };\n\t  new MutationObserver(function () { window.wbRepairIcons(); })\n\t    .observe(document.body, { childList: true, subtree: true });\n\t  /* Sidebar navigation. A click is a Datastar @get: the server answers\n\t     with patch events for #main, #nav and the breadcrumb, so the document,\n\t     the theme and every helper above survive. The browser's own navigation\n\t     is the one thing that would replace the document — it is what this\n\t     removes. */\n\t  var navProgress = document.getElementById(\"nav-progress\");\n\t  var navTimer = 0;\n\t  var navPending = null;   // {href, view, push, failed, elId}\n\t  var navReplay = false;   // the next click replays a popstate entry\n\t  function navStart() {\n\t    window.clearTimeout(navTimer);\n\t    if (navProgress) navProgress.classList.add(\"is-active\");\n\t    navTimer = window.setTimeout(function () {\n\t      if (navPending) navFail(\"页面加载超时，请刷新重试。\");\n\t    }, 15000);\n\t  }\n\t  function navStop() {\n\t    window.clearTimeout(navTimer);\n\t    if (navProgress) navProgress.classList.remove(\"is-active\");\n\t  }\n\t  function navFail(msg) {\n\t    if (navPending) navPending.failed = true;\n\t    navStop();\n\t    window.wbToast(msg);\n\t  }\n\t  document.addEventListener(\"click\", function (evt) {\n\t    if (evt.button !== 0 || evt.metaKey || evt.ctrlKey || evt.shiftKey || evt.altKey) return;\n\t    var link = evt.target && evt.target.closest ? evt.target.closest(\"a[data-nav-view]\") : null;\n\t    if (!link) return;\n\t    evt.preventDefault();\n\t    navPending = {\n\t      href: link.getAttribute(\"href\"),\n\t      view: link.getAttribute(\"data-nav-view\"),\n\t      push: !navReplay,\n\t      failed: false,\n\t      elId: link.id\n\t    };\n\t    navReplay = false;\n\t    navStart();\n\t  }, true);\n\t  document.addEventListener(\"datastar-sse\", function (evt) {\n\t    var detail = evt.detail || {};\n\t    /* An expired session answers any fragment request with 401. There is\n\t       no page to patch into, so leave the partial flow and load the login\n\t       document instead of leaving the operator on a stale view. */\n\t    if (detail.type === \"error\" && detail.argsRaw && String(detail.argsRaw.status) === \"401\") {\n\t      navPending = null;\n\t      navStop();\n\t      window.location.assign(\"/ui/login\");\n\t      return;\n\t    }\n\t    if (!navPending || detail.elId !== navPending.elId) return;\n\t    if (detail.type === \"error\") {\n\t      navFail(\"页面加载失败，请刷新重试。\");\n\t      return;\n\t    }\n\t    if (detail.type !== \"finished\") return;\n\t    var p = navPending;\n\t    navPending = null;\n\t    navStop();\n\t    if (p.failed) return;\n\t    /* The stream ended; the patches are already applied. #nav carries the\n\t       view it was rendered for, which separates a landed navigation from a\n\t       response the browser did not process as patch events. */\n\t    var nav = document.getElementById(\"nav\");\n\t    if (!nav || nav.getAttribute(\"data-view\") !== p.view) {\n\t      window.wbToast(\"页面加载失败，请刷新重试。\");\n\t      return;\n\t    }\n\t    var title = nav.getAttribute(\"data-doc-title\");\n\t    if (title) document.title = title;\n\t    /* A click on the entry that is already current is a refresh, not a new\n\t       history entry. */\n\t    if (p.push && p.href !== window.location.pathname + window.location.search) {\n\t      window.history.pushState({ view: p.view }, \"\", p.href);\n\t    }\n\t    var main = document.getElementById(\"main\");\n\t    if (main) main.scrollTop = 0;\n\t  });\n\t  /* Back/forward re-fetches the page for the addressed entry instead of\n\t     reloading the document. A history entry without a sidebar entry (the\n\t     login page, a sub-page opened directly) falls back to a full load. */\n\t  window.addEventListener(\"popstate\", function () {\n\t    var path = window.location.pathname;\n\t    var view = path.indexOf(\"/ui/\") === 0 ? path.slice(4) : \"\";\n\t    var link = view ? document.getElementById(\"nav-link-\" + view) : null;\n\t    /* A query string means the entry addresses page state (the credits\n\t       account filter), not a bare view: restore those with a full load. */\n\t    if (!link || link.getAttribute(\"href\") !== path || window.location.search !== \"\") {\n\t      window.location.reload();\n\t      return;\n\t    }\n\t    navReplay = true;\n\t    navPending = { href: path, view: view, push: false, failed: false, elId: link.id };\n\t    navStart();\n\t    link.click();\n\t  });\n\t  syncTheme();\n\t})();\n</script></body></html>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -158,20 +194,20 @@ func crumbTitle(d ShellData) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<b id=\"crumb-view\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "<b id=\"crumb-view\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		var templ_7745c5c3_Var6 string
-		templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(d.Title)
+		var templ_7745c5c3_Var7 string
+		templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(d.Title)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 864, Col: 29}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 942, Col: 29}
 		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "</b>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "</b>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -222,46 +258,46 @@ func navList(d ShellData) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<ul class=\"nav uk-nav\" id=\"nav\" data-view=\"")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		var templ_7745c5c3_Var8 string
-		templ_7745c5c3_Var8, templ_7745c5c3_Err = templruntime.NewAttributeExpression(d.View).Resolve(ctx)
-		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 894, Col: 51}
-		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var8)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "\" data-path=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "<ul class=\"nav uk-nav\" id=\"nav\" data-view=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var9 string
-		templ_7745c5c3_Var9, templ_7745c5c3_Err = templruntime.NewAttributeExpression(navHref(d.View)).Resolve(ctx)
+		templ_7745c5c3_Var9, templ_7745c5c3_Err = templruntime.NewAttributeExpression(d.View).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 894, Col: 81}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 972, Col: 51}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var9)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "\" data-doc-title=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "\" data-path=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var10 string
-		templ_7745c5c3_Var10, templ_7745c5c3_Err = templruntime.NewAttributeExpression(docTitle(d)).Resolve(ctx)
+		templ_7745c5c3_Var10, templ_7745c5c3_Err = templruntime.NewAttributeExpression(navHref(d.View)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 894, Col: 112}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 972, Col: 81}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var10)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "\" data-doc-title=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var11 string
+		templ_7745c5c3_Var11, templ_7745c5c3_Err = templruntime.NewAttributeExpression(docTitle(d)).Resolve(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 972, Col: 112}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var11)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -289,7 +325,7 @@ func navList(d ShellData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "</ul>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "</ul>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -318,92 +354,92 @@ func navItem(d ShellData, view, label string) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "<li")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<li")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if d.View == view {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, " class=\"uk-active\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, " class=\"uk-active\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "><a href=\"")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		var templ_7745c5c3_Var12 string
-		templ_7745c5c3_Var12, templ_7745c5c3_Err = templruntime.NewAttributeExpression(navHref(view)).ResolveURL(ctx)
-		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 914, Col: 22}
-		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var12)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "\"")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		if d.View == view {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, " aria-current=\"page\"")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, " id=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "><a href=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var13 string
-		templ_7745c5c3_Var13, templ_7745c5c3_Err = templruntime.NewAttributeExpression(navLinkID(view)).Resolve(ctx)
+		templ_7745c5c3_Var13, templ_7745c5c3_Err = templruntime.NewAttributeExpression(navHref(view)).ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 918, Col: 22}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 992, Col: 22}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var13)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "\" data-nav-view=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if d.View == view {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, " aria-current=\"page\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, " id=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var14 string
-		templ_7745c5c3_Var14, templ_7745c5c3_Err = templruntime.NewAttributeExpression(view).Resolve(ctx)
+		templ_7745c5c3_Var14, templ_7745c5c3_Err = templruntime.NewAttributeExpression(navLinkID(view)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 919, Col: 22}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 996, Col: 22}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var14)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "\" data-on-click=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "\" data-nav-view=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var15 string
-		templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression("@get('" + navHref(view) + "')").Resolve(ctx)
+		templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression(view).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 920, Col: 49}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 997, Col: 22}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var15)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "\"><uk-icon class=\"nav-ico\" icon=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "\" data-on-click=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var16 string
-		templ_7745c5c3_Var16, templ_7745c5c3_Err = templruntime.NewAttributeExpression(navIconName(view)).ResolveURL(ctx)
+		templ_7745c5c3_Var16, templ_7745c5c3_Err = templruntime.NewAttributeExpression("@get('" + navHref(view) + "')").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 921, Col: 51}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 998, Col: 49}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var16)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "\" width=\"16\" height=\"16\" stroke-width=\"1.6\"></uk-icon>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "\"><uk-icon class=\"nav-ico\" icon=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var17 string
+		templ_7745c5c3_Var17, templ_7745c5c3_Err = templruntime.NewAttributeExpression(navIconName(view)).ResolveURL(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 999, Col: 51}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var17)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "\" width=\"16\" height=\"16\" stroke-width=\"1.6\"></uk-icon>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -411,7 +447,7 @@ func navItem(d ShellData, view, label string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "</a></li>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "</a></li>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -438,12 +474,411 @@ func navText(label string) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		var templ_7745c5c3_Var18 string
-		templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(label)
+		var templ_7745c5c3_Var19 string
+		templ_7745c5c3_Var19, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 927, Col: 8}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1005, Col: 8}
 		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var19))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		return nil
+	})
+}
+
+// SidebarUpdate renders the compact version and update control at the bottom of the sidebar.
+func SidebarUpdate(u updateView) templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
+			return templ_7745c5c3_CtxErr
+		}
+		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+		if !templ_7745c5c3_IsBuffer {
+			defer func() {
+				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err == nil {
+					templ_7745c5c3_Err = templ_7745c5c3_BufErr
+				}
+			}()
+		}
+		ctx = templ.InitializeContext(ctx)
+		ctx = templ.ClearChildren(ctx)
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "<div class=\"sidebar-foot\" id=\"sidebar-update\"><div class=\"sidebar-ver\"><span>版本 <span class=\"sidebar-ver-num\">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var21 string
+		templ_7745c5c3_Var21, templ_7745c5c3_Err = templ.JoinStringErrs(u.CurrentVersion)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1012, Col: 64}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var21))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "</span></span> ")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if u.HasUpdate && u.LatestVersion != "" {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "<span class=\"tag tag-warn\"><span class=\"tag-dot\"></span>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var22 string
+			templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.JoinStringErrs(u.LatestVersion)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1014, Col: 77}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var22))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "</span>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</div>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if u.Restarting || u.Busy {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "<button type=\"button\" class=\"uk-btn uk-btn-default uk-btn-sm\" style=\"width:100%\" onclick=\"wbOpenUpdate()\">正在更新…</button>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		} else if u.HasUpdate && u.LatestVersion != "" {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "<button type=\"button\" class=\"uk-btn uk-btn-primary uk-btn-sm\" style=\"width:100%\" onclick=\"wbOpenUpdate()\">更新到 ")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var23 string
+			templ_7745c5c3_Var23, templ_7745c5c3_Err = templ.JoinStringErrs(u.LatestVersion)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1020, Col: 136}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var23))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "</button>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		} else {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "<button type=\"button\" class=\"uk-btn uk-btn-default uk-btn-sm\" style=\"width:100%\" onclick=\"wbOpenUpdate()\">检查更新</button>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 41, "</div>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		return nil
+	})
+}
+
+// UpdatePanel renders the patchable body inside #update-dialog.
+func UpdatePanel(u updateView) templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
+			return templ_7745c5c3_CtxErr
+		}
+		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+		if !templ_7745c5c3_IsBuffer {
+			defer func() {
+				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err == nil {
+					templ_7745c5c3_Err = templ_7745c5c3_BufErr
+				}
+			}()
+		}
+		ctx = templ.InitializeContext(ctx)
+		ctx = templ.ClearChildren(ctx)
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "<div id=\"update-panel\" data-status=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var25 string
+		templ_7745c5c3_Var25, templ_7745c5c3_Err = templruntime.NewAttributeExpression(u.Status).Resolve(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1029, Col: 46}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var25)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 43, "\" data-busy=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var26 string
+		templ_7745c5c3_Var26, templ_7745c5c3_Err = templruntime.NewAttributeExpression(u.dataAttr(u.Busy)).Resolve(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1029, Col: 79}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var26)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, "\" data-checked=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var27 string
+		templ_7745c5c3_Var27, templ_7745c5c3_Err = templruntime.NewAttributeExpression(u.dataAttr(u.Checked)).Resolve(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1029, Col: 118}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var27)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 45, "\">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if u.Message != "" {
+			{
+				templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
+				templ_7745c5c3_Buffer := templ.GetBuffer()
+				var templ_7745c5c3_ElementScripts []templ.ComponentScript
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 46, "<div class=\"")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var28 = []any{u.alertClass()}
+				templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var28...)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var29 string
+				templ_7745c5c3_Var29, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.CSSClasses(templ_7745c5c3_Var28).String()).Resolve(ctx)
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1, Col: 0}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var29)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "\" role=\"status\" style=\"margin-bottom:.85rem\"")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templ.RenderScriptItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_ElementScripts...)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteTo(templ_7745c5c3_ElementWriter)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ.ReleaseBuffer(templ_7745c5c3_Buffer)
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "><div class=\"uk-alert-title\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var30 string
+			templ_7745c5c3_Var30, templ_7745c5c3_Err = templ.JoinStringErrs(u.Message)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1032, Col: 43}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var30))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 49, "</div></div>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 50, "<dl class=\"update-kv\"><div><dt>当前版本</dt><dd class=\"mono\">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var31 string
+		templ_7745c5c3_Var31, templ_7745c5c3_Err = templ.JoinStringErrs(u.CurrentVersion)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1038, Col: 39}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var31))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 51, "</dd></div><div><dt>最新版本</dt><dd class=\"mono\">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if u.LatestVersion != "" {
+			var templ_7745c5c3_Var32 string
+			templ_7745c5c3_Var32, templ_7745c5c3_Err = templ.JoinStringErrs(u.LatestVersion)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1044, Col: 23}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var32))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		} else {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 52, "尚未检查")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 53, "</dd></div>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if u.Platform != "" {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 54, "<div><dt>运行平台</dt><dd class=\"mono\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var33 string
+			templ_7745c5c3_Var33, templ_7745c5c3_Err = templ.JoinStringErrs(u.Platform)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1053, Col: 34}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var33))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 55, "</dd></div>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		if u.AssetName != "" {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 56, "<div><dt>安装包</dt><dd class=\"mono\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var34 string
+			templ_7745c5c3_Var34, templ_7745c5c3_Err = templ.JoinStringErrs(u.AssetName)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1060, Col: 19}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var34))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 57, " ")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			if u.AssetSize != "" {
+				var templ_7745c5c3_Var35 string
+				templ_7745c5c3_Var35, templ_7745c5c3_Err = templ.JoinStringErrs(" (" + u.AssetSize + ")")
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1062, Col: 33}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var35))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 58, "</dd></div>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		if u.PublishedAt != "" {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 59, "<div><dt>发布时间</dt><dd>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var36 string
+			templ_7745c5c3_Var36, templ_7745c5c3_Err = templ.JoinStringErrs(u.PublishedAt)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1070, Col: 24}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var36))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 60, "</dd></div>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 61, "</dl>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if u.Notes != "" {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 62, "<pre class=\"update-notes\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var37 string
+			templ_7745c5c3_Var37, templ_7745c5c3_Err = templ.JoinStringErrs(u.Notes)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1075, Col: 38}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var37))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 63, "</pre>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 64, "<div class=\"acct-foot\">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if u.ReleaseURL != "" {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 65, "<a class=\"uk-btn uk-btn-ghost uk-btn-sm\" href=\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var38 string
+			templ_7745c5c3_Var38, templ_7745c5c3_Err = templruntime.NewAttributeExpression(safeHref(u.ReleaseURL)).ResolveURL(ctx)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/shell.templ`, Line: 1079, Col: 74}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var38)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 66, "\" target=\"_blank\" rel=\"noreferrer\">GitHub Release</a> ")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 67, "<button type=\"button\" class=\"uk-btn uk-btn-default uk-btn-sm\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if u.Busy || u.Restarting || !u.Wired {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 68, " disabled")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 69, " data-on-click=\"@post('/ui/update/check', {contentType: 'form', selector: '#update-csrf'})\">检查更新</button> ")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if u.CanApply {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 70, "<button type=\"button\" class=\"uk-btn uk-btn-primary uk-btn-sm\" data-on-click=\"@post('/ui/update/apply', {contentType: 'form', selector: '#update-csrf'})\">立即更新并重启</button>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		} else if u.Busy || u.Restarting {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 71, "<button type=\"button\" class=\"uk-btn uk-btn-primary uk-btn-sm\" disabled>正在更新…</button>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 72, "</div></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
