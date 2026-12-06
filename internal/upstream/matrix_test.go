@@ -192,6 +192,37 @@ func TestModelMatrixUsesAccountRealmPath(t *testing.T) {
 	}
 }
 
+// When the enterprise models endpoint returns 404 (as workbuddy.ai does),
+// ModelMatrix must fall back to /v3/config so the UI model page is populated.
+func TestModelMatrixFallsBackToV3Config(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case globalModelsPath:
+			http.Error(w, `{"error_msg":"404 Route Not Found"}`, http.StatusNotFound)
+		case "/v3/config":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"models":[{"id":"deepseek-v4.1-flash","maxInputTokens":200000,"maxOutputTokens":32000,"credits":"x0.05","reasoning":{"supportedEfforts":["low","high"]}}]}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	got, err := matrixClient(srv).ModelMatrix(context.Background(), []AccountRef{
+		{UID: "acct-global", AccessToken: "token-g", RealmName: auth.RealmGlobal},
+	})
+	if err != nil {
+		t.Fatalf("ModelMatrix: %v", err)
+	}
+	if len(got.Warnings) != 0 {
+		t.Fatalf("unexpected warnings: %v", got.Warnings)
+	}
+	if len(got.Models) != 1 || got.Models[0].Model != "deepseek-v4.1-flash" {
+		t.Fatalf("got models %+v, want [deepseek-v4.1-flash]", got.Models)
+	}
+	if got.Models[0].Multiplier != 0.05 || !got.Models[0].HasMultiplier {
+		t.Fatalf("multiplier = (%v, %v), want (0.05, true)", got.Models[0].Multiplier, got.Models[0].HasMultiplier)
+	}
+}
+
 // Entries that cannot form a column are skipped with a warning instead of
 // duplicating accounts or emitting an empty uid.
 func TestModelMatrixDeduplicatesAccounts(t *testing.T) {

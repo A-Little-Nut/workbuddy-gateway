@@ -1,0 +1,66 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build release artifacts
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist/pkg-win dist/pkg-linux-amd64 dist/pkg-linux-arm64 dist/pkg-darwin-arm64
+          LDFLAGS_BASE="-s -w -X git.nite07.com/nite/workbuddy-gateway/internal/version.Version=${VERSION}"
+
+          # Windows (GUI tray app + CLI tool)
+          GOOS=windows GOARCH=amd64 go build -trimpath -tags wingui -ldflags "-H=windowsgui ${LDFLAGS_BASE}" -o dist/pkg-win/wb2api.exe ./cmd/wb2api
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "${LDFLAGS_BASE}" -o dist/pkg-win/wb2api-cli.exe ./cmd/wb2api
+          cp config.example.json README.md LICENSE dist/pkg-win/
+          cp -r tasks dist/pkg-win/
+          (cd dist/pkg-win && zip -r "../workbuddy-gateway-${VERSION}-windows-amd64.zip" .)
+
+          # Linux amd64
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "${LDFLAGS_BASE}" -o dist/pkg-linux-amd64/wb2api ./cmd/wb2api
+          cp config.example.json README.md LICENSE dist/pkg-linux-amd64/
+          cp -r tasks dist/pkg-linux-amd64/
+          tar -C dist/pkg-linux-amd64 -czf "dist/workbuddy-gateway-${VERSION}-linux-amd64.tar.gz" .
+
+          # Linux arm64
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "${LDFLAGS_BASE}" -o dist/pkg-linux-arm64/wb2api ./cmd/wb2api
+          cp config.example.json README.md LICENSE dist/pkg-linux-arm64/
+          cp -r tasks dist/pkg-linux-arm64/
+          tar -C dist/pkg-linux-arm64 -czf "dist/workbuddy-gateway-${VERSION}-linux-arm64.tar.gz" .
+
+          # macOS arm64
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "${LDFLAGS_BASE}" -o dist/pkg-darwin-arm64/wb2api ./cmd/wb2api
+          cp config.example.json README.md LICENSE dist/pkg-darwin-arm64/
+          cp -r tasks dist/pkg-darwin-arm64/
+          tar -C dist/pkg-darwin-arm64 -czf "dist/workbuddy-gateway-${VERSION}-darwin-arm64.tar.gz" .
+
+          (cd dist && sha256sum workbuddy-gateway-${VERSION}-* > checksums.txt)
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/workbuddy-gateway-${{ github.ref_name }}-windows-amd64.zip
+            dist/workbuddy-gateway-${{ github.ref_name }}-linux-amd64.tar.gz
+            dist/workbuddy-gateway-${{ github.ref_name }}-linux-arm64.tar.gz
+            dist/workbuddy-gateway-${{ github.ref_name }}-darwin-arm64.tar.gz
+            dist/checksums.txt

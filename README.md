@@ -1,43 +1,82 @@
 # WorkBuddy 网关
 
-把 CodeBuddy 账号变成 OpenAI 兼容接口的自托管网关，自带管理界面，不需要再装第二个面板。
+把 CodeBuddy / WorkBuddy 账号变成 OpenAI 兼容接口的自托管网关，自带管理界面与 Windows 桌面托盘程序，无需额外安装面板。
 
 - 兼容 OpenAI 客户端：`/v1/chat/completions`（流式与非流式）、`/v1/models`
+- 兼顾国服与国际服：支持 `codebuddy.cn` 与 `workbuddy.ai`（模型目录自动兼容 `/v3/config`）
+- Windows 桌面体验：支持直接双击 `wb2api.exe` 无黑框运行，提供系统托盘图标、自动打开管理后台与单实例保护
 - 多账号轮换：自动切换可用账号，处理冷却与失效；可选临期账号优先
 - 内置管理界面：账号、模型、积分、任务、设置
-- 每日签到、活跃上报、令牌保活，都能在界面里看执行记录
+- 每日签到、活跃上报、令牌保活，均可按计划自动执行并查看记录
 - 积分分两本账：余额与收支按采样推算，按模型的消耗直接取上游响应里的 `usage.credit`
 
 ## 快速开始
+
+### 方式一：Windows 桌面版（下载 Release，推荐）
+
+1. 前往仓库的 **Releases** 页面下载 `workbuddy-gateway-v*-windows-amd64.zip` 并解压到任意文件夹（不要放在无写入权限的系统目录）。
+2. 复制 `config.example.json` 为 `config.json`，并完成两项必填配置：
+   - `api_key`：调用 `/v1` 接口时使用的密钥，请修改为自定义的随机字符串（不要保留示例值 `change-me`）。
+   - `ui.password_hash`：管理界面的登录密码哈希。在解压目录打开 PowerShell 或命令提示符，运行：
+
+```powershell
+.\wb2api-cli.exe hash-password
+```
+
+输入你设定的管理密码后，将输出的一整行哈希粘贴到 `config.json` 的 `ui.password_hash` 字段中保存。
+
+3. **直接双击 `wb2api.exe` 启动**：
+   - 程序以纯桌面后台模式启动，不弹出命令行黑框。
+   - 就绪后右下角系统托盘会出现 `WB` 图标并弹出启动提示，同时自动在默认浏览器打开管理界面 <http://127.0.0.1:7863/ui/>。
+   - **托盘操作**：左键单击托盘图标可直接打开管理界面；右键菜单提供 **打开管理后台 / 打开网关目录 / 查看运行日志 / 退出**。
+   - **单实例防重**：网关已在运行时再次双击 `wb2api.exe`，会直接打开管理界面，不会重复启动导致端口冲突。
+   - **日志与排错**：运行日志保存在 `data\wb2api.log`（超过 5MB 自动轮转）；如配置缺失或端口被占用，会弹出提示框说明原因。
+   - **可选参数**：`wb2api.exe -no-open` 可在启动时不自动弹出浏览器（适合加入开机自启）。
+
+### 方式二：Linux / macOS 或命令行运行
+
+1. 从 Releases 下载对应平台的压缩包并解压（或从源码编译）：
 
 ```bash
 cp config.example.json config.json
 ```
 
-编辑 `config.json`：
-
-- `api_key`：调用 `/v1` 接口时要带的密钥，自己设一个随机串
-- `ui.password_hash`：管理界面的登录密码哈希，用下面的命令生成
+2. 编辑 `config.json` 中的 `api_key`，并生成登录密码哈希写入 `ui.password_hash`：
 
 ```bash
-bin/wb2api hash-password    # 输入密码，把输出的哈希粘进 config.json
+./wb2api hash-password
 ```
 
-启动：
+3. 启动服务：
 
 ```bash
-bin/wb2api
+./wb2api
 ```
 
-默认监听 `127.0.0.1:7863`，管理界面在 <http://127.0.0.1:7863/ui/>。
+默认监听 `127.0.0.1:7863`，管理界面位于 <http://127.0.0.1:7863/ui/>。
+
+### 从源码编译
+
+需要 Go 1.25+：
+
+```bash
+# Linux / macOS / 通用命令行版
+make build
+
+# Windows 桌面版（无黑框 + 系统托盘 + 内嵌图标）与命令行版
+go build -trimpath -tags wingui -ldflags "-H=windowsgui" -o wb2api.exe ./cmd/wb2api
+go build -trimpath -o wb2api-cli.exe ./cmd/wb2api
+```
 
 ## 添加账号
 
-打开管理界面 → 账号 → 添加账号 → 选择区服（国服 `codebuddy.cn` / 国际服 `workbuddy.ai`）。
+打开管理界面 → **账号** → **添加账号** → 选择区服（国服 `codebuddy.cn` / 国际服 `workbuddy.ai`）。
 
 页面会显示二维码和授权链接。用手机扫码，或者在浏览器里打开链接完成登录；确认之后账号会自动出现在列表里，不需要手动点"完成"。
 
-账号凭据保存在 `auths/` 目录，只在本机。删掉对应的文件就等于移除账号。
+账号凭据仅保存在本地 `auths/` 目录，不会上传到任何第三方服务器。删掉对应文件或直接在管理界面移除即可退出该账号。
+
+> 隐私与安全提示：如果你要 Fork 或二次分发本项目，切勿提交自己的 `config.json`、`auths/` 或 `data/` 目录（`.gitignore` 已默认忽略这些路径）。
 
 ## 接入客户端
 
@@ -50,9 +89,9 @@ curl http://127.0.0.1:7863/v1/chat/completions \
   -d '{"model": "deepseek-v4.1-flash", "messages": [{"role": "user", "content": "你好"}]}'
 ```
 
-`GET /v1/models` 会列出当前可用的模型。作为 new-api、LobeChat、Open WebUI 之类的上游时，填 Base URL `http://<地址>:7863/v1` 和上面的 `api_key` 即可。
+`GET /v1/models` 会列出当前可用的模型。作为 new-api、LobeChat、Open WebUI、Claude Code / Cherry Studio 等客户端上游时，填写 Base URL `http://<地址>:7863/v1` 和上面设置的 `api_key` 即可。
 
-`GET /healthz` 返回 200 表示还有账号能服务，503 表示当前没有可用账号。
+`GET /healthz` 返回 `200` 表示还有账号能服务，`503` 表示当前没有可用账号。
 
 ## 界面里能做什么
 
@@ -71,7 +110,7 @@ curl http://127.0.0.1:7863/v1/chat/completions \
 
 完整配置项见 [config.example.json](config.example.json)。常用的几项：
 
-- `listen`：监听地址
+- `listen`：监听地址（仅本机使用保持 `127.0.0.1:7863`，局域网访问可改为 `0.0.0.0:7863`）
 - `api_key`：`/v1` 接口密钥
 - `ui.enabled` / `ui.password_hash`：管理界面开关与登录密码
 - `tasks.hours`：签到、活跃上报、保活分别在几点执行
@@ -129,15 +168,13 @@ curl http://127.0.0.1:7863/v1/chat/completions \
 
 仍然不做：按调用方的统计（哪个下游 key 花了多少）、对外统计接口。前者网关没有数据源，后者会把简单的 2API 服务拖成带数据库的计费系统——需要精确到用户的账本，请在下游做。
 
-## 部署
+## 容器部署
 
 单二进制，无外部依赖，不需要数据库。数据只有四样，都在本地：
 
 - `config.json`：配置
 - `auths/`：账号凭据
-- 状态目录：账号状态、积分采样（`samples.json`）、执行记录（`runs.json`）、按模型用量（`usage.json`）
-
-容器部署：
+- `data/`：账号状态、积分采样（`samples.json`）、执行记录（`runs.json`）、按模型用量（`usage.json`）
 
 配置必须放在**可写目录**里：设置页保存时会在 `config.json` 同目录创建临时文件再原子替换；只读的单文件挂载会报 `read-only file system`，无法保存。
 
@@ -158,11 +195,14 @@ podman run -d --name workbuddy-gateway \
 
 ## 常见问题
 
+**Windows 双击 `wb2api.exe` 提示找不到 `config.json` 或密码哈希报错**
+请确认已将 `config.example.json` 复制为 `config.json`，并运行 `wb2api-cli.exe hash-password` 将生成的哈希填入 `ui.password_hash`。
+
 **按模型那张表是空的**
 它只统计"上游响应里带 usage 的请求"。刚启动、这段时间没有调用，或者客户端半路断开（上游不发末帧 usage）都会是空的。另外它需要状态目录可写——`usage.json` 写不进去时日志里有一行 `WARN: [usage]`，请求本身不受影响。
 
 **界面打不开或一直跳登录页**
-先看进程日志有没有启动错误；确认 `ui.enabled` 是 `true`，密码是用 `hash-password` 生成后填进 `ui.password_hash` 的。
+先看进程日志（Windows 查看 `data\wb2api.log`）有没有启动错误；确认 `ui.enabled` 是 `true`，密码是用 `hash-password` 生成后填进 `ui.password_hash` 的。
 
 **`/healthz` 返回 503**
 说明当前没有可用账号。进界面看账号状态，可能是凭据过期需要重新登录，或者账号被手动禁用了。

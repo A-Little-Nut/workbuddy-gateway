@@ -2,13 +2,21 @@
 auths/
 data/
 config.json
+.env
 
-# Build output
+# Build output and release artifacts
 bin/
+dist/
+release/
+*.exe
+*.zip
+*.tar.gz
 *.test
 coverage.out
 
 # Local scratch
 *.log
+*.tmp
+*.bak
 .DS_Store
 .worktrees/

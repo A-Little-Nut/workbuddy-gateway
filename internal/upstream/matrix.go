@@ -86,6 +86,11 @@ func (c *Client) ModelMatrix(ctx context.Context, accounts []AccountRef) (*Model
 			defer wg.Done()
 			for i := range jobs {
 				models, err := c.enterpriseModelsCtx(ctx, refs[i])
+				if err != nil || len(models) == 0 {
+					if v3Models, v3Err := c.fetchV3ModelsCtx(ctx, refs[i]); v3Err == nil && len(v3Models) > 0 {
+						models, err = v3Models, nil
+					}
+				}
 				results[i] = catalogue{uid: refs[i].UID, models: models, err: err}
 			}
 		}()

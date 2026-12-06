@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -41,11 +42,38 @@ func main() {
 
 	fs := flag.NewFlagSet("wb2api", flag.ExitOnError)
 	configPath := fs.String("config", "config.json", "path to config.json")
+	noOpen := fs.Bool("no-open", false, "do not open browser automatically in GUI mode")
 	_ = fs.Parse(os.Args[1:])
 
-	if err := serve(*configPath); err != nil {
+	resolveConfigWorkdir(*configPath)
+
+	if err := runApp(*configPath, *noOpen); err != nil {
 		log.Fatalf("fatal: %v", err)
 	}
+}
+
+// resolveConfigWorkdir ensures double-clicking wb2api.exe (from the project root,
+// bin/, or a shortcut with an arbitrary Start-In directory) locates config.json
+// and resolves relative paths like ./auths and ./data/state.json properly.
+func resolveConfigWorkdir(configPath string) {
+	if configPath != "config.json" {
+		return
+	}
+	if _, err := os.Stat(configPath); err == nil {
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	exeDir := filepath.Dir(exe)
+	for _, dir := range []string{exeDir, filepath.Dir(exeDir)} {
+		if _, err := os.Stat(filepath.Join(dir, "config.json")); err == nil {
+			_ = os.Chdir(dir)
+			return
+		}
+	}
+	_ = os.Chdir(exeDir)
 }
 
 func hashPassword() error {
@@ -63,6 +91,12 @@ func hashPassword() error {
 }
 
 func serve(configPath string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return serveContext(ctx, configPath, nil)
+}
+
+func serveContext(ctx context.Context, configPath string, onReady func(config.Config)) error {
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		return err
@@ -70,8 +104,6 @@ func serve(configPath string) error {
 	if cfg.APIKey == "change-me" {
 		log.Printf("WARN: api_key is still the example value; the gateway is reachable with a guessable key")
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	p := pool.New(pool.Options{
 		MinPickGap:        cfg.MinPickGap(),
@@ -207,17 +239,31 @@ func serve(configPath string) error {
 		}
 	}()
 
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		if uiServer != nil {
+			uiServer.Close()
+		}
+		return err
+	}
+	log.Printf("version %s listening on %s (accounts: %d, ui: %v)",
+		version.Version, cfg.Listen, p.Len(), cfg.UI.Enabled)
+	if onReady != nil {
+		onReady(cfg)
+	}
+
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("version %s listening on %s (accounts: %d, ui: %v)",
-			version.Version, cfg.Listen, p.Len(), cfg.UI.Enabled)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 	}()
 
 	select {
 	case err := <-errCh:
+		if uiServer != nil {
+			uiServer.Close()
+		}
 		return err
 	case <-ctx.Done():
 		log.Print("shutting down")

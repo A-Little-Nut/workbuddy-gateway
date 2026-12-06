@@ -130,7 +130,11 @@ func mergeModels(primary, secondary []ModelInfo) []ModelInfo {
 // fetchV3Models reads /v3/config. Its UA gate only accepts the three-segment
 // CLI UA, so the desktop UA is overridden unless the operator set one.
 func (c *Client) fetchV3Models(a *auth.Account) ([]ModelInfo, error) {
-	req, err := http.NewRequest(http.MethodGet, c.chatBase(a)+"/v3/config", nil)
+	return c.fetchV3ModelsCtx(context.Background(), a)
+}
+
+func (c *Client) fetchV3ModelsCtx(ctx context.Context, a *auth.Account) ([]ModelInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.chatBase(a)+"/v3/config", nil)
 	if err != nil {
 		return nil, err
 	}
