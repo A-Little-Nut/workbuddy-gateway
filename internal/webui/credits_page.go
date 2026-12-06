@@ -224,14 +224,15 @@ func buildLedger(byAccount map[string][]store.Sample, runs []store.Run, names ma
 		}
 	}
 
-	used := make([]bool, len(entries))
+	nSamples := len(entries)
+	used := make([]bool, nSamples)
 	for _, run := range runs {
 		if run.Task != "checkin" || run.Delta <= 0 {
 			continue
 		}
 		best := -1
 		var bestGap time.Duration
-		for i := range entries {
+		for i := 0; i < nSamples; i++ {
 			if used[i] || entries[i].Account != run.Account || entries[i].Kind != ledgerKindGrant {
 				continue
 			}

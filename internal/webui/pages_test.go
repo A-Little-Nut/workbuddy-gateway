@@ -466,6 +466,25 @@ func TestCreditsAccountFilterReturnsFragmentOnly(t *testing.T) {
 	}
 }
 
+func TestBuildLedgerMultipleUnmatchedCheckinsDoesNotPanic(t *testing.T) {
+	base := time.Date(2026, 12, 6, 10, 0, 0, 0, time.Local)
+	byAccount := map[string][]store.Sample{
+		"acc-1": {
+			{At: base, Account: "acc-1", Credits: 1000},
+			{At: base.Add(30 * time.Minute), Account: "acc-1", Credits: 900},
+		},
+	}
+	runs := []store.Run{
+		{At: base.Add(time.Hour), Task: "checkin", Account: "acc-1", OK: true, Delta: 100},
+		{At: base.Add(2 * time.Hour), Task: "checkin", Account: "acc-2", OK: true, Delta: 100},
+		{At: base.Add(3 * time.Hour), Task: "checkin", Account: "acc-3", OK: true, Delta: 100},
+	}
+	entries := buildLedger(byAccount, runs, map[string]string{"acc-1": "主号"})
+	if len(entries) != 4 {
+		t.Fatalf("len(entries) = %d, want 4", len(entries))
+	}
+}
+
 // ---- sampler ----------------------------------------------------------
 
 func TestSamplerWritesSamplesToStore(t *testing.T) {
