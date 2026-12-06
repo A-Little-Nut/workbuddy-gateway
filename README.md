@@ -14,46 +14,26 @@
 
 ### 方式一：Windows 桌面版（下载 Release，推荐）
 
-1. 前往仓库的 **Releases** 页面下载 `workbuddy-gateway-v*-windows-amd64.zip` 并解压到任意文件夹（不要放在无写入权限的系统目录）。
-2. 复制 `config.example.json` 为 `config.json`，并完成两项必填配置：
-   - `api_key`：调用 `/v1` 接口时使用的密钥，请修改为自定义的随机字符串（不要保留示例值 `change-me`）。
-   - `ui.password_hash`：管理界面的登录密码哈希。在解压目录打开 PowerShell 或命令提示符，运行：
-
-```powershell
-.\wb2api-cli.exe hash-password
-```
-
-输入你设定的管理密码后，将输出的一整行哈希粘贴到 `config.json` 的 `ui.password_hash` 字段中保存。
-
-3. **直接双击 `wb2api.exe` 启动**：
-   - 程序以纯桌面后台模式启动，不弹出命令行黑框。
-   - 就绪后右下角系统托盘会出现 `WB` 图标并弹出启动提示，同时自动在默认浏览器打开管理界面 <http://127.0.0.1:7863/ui/>。
-   - **托盘操作**：左键单击托盘图标可直接打开管理界面；右键菜单提供 **打开管理后台 / 打开网关目录 / 查看运行日志 / 退出**。
+1. 前往仓库的 **Releases** 页面下载 `workbuddy-gateway-v*-windows-amd64.zip` 并解压到任意有写入权限的文件夹（不要放在 `Program Files` 等只读系统目录）。
+2. **直接双击 `wb2api.exe` 启动**（无需提前手动改配置文件或跑命令行）：
+   - **首次自动初始化**：如果目录里还没有 `config.json`，程序会自动生成一份 `config.json` 与随机 `wb-...` 开头的 `api_key`，并自动在默认浏览器打开首次初始化页面 <http://127.0.0.1:7863/ui/setup>。
+   - 在浏览器里设置管理员登录密码（也可查看或自定义 `api_key`），点保存后即自动登录进入管理后台。
+   - **托盘与后台运行**：程序以纯桌面后台模式启动，不弹出命令行黑框；右下角系统托盘会出现 `WB` 图标，左键单击可直接打开管理界面，右键菜单提供 **打开管理后台 / 打开网关目录 / 查看运行日志 / 退出**。
    - **单实例防重**：网关已在运行时再次双击 `wb2api.exe`，会直接打开管理界面，不会重复启动导致端口冲突。
-   - **日志与排错**：运行日志保存在 `data\wb2api.log`（超过 5MB 自动轮转）；如配置缺失或端口被占用，会弹出提示框说明原因。
+   - **日志与排错**：运行日志保存在 `data\wb2api.log`（超过 5MB 自动轮转）；如端口被占用或目录不可写，会弹出提示框说明原因。
    - **可选参数**：`wb2api.exe -no-open` 可在启动时不自动弹出浏览器（适合加入开机自启）。
+
+> 如需自动化/无头部署，仍可先复制 `config.example.json` 为 `config.json`，手动修改 `api_key` 并通过 `.\wb2api-cli.exe hash-password` 生成 `ui.password_hash`。
 
 ### 方式二：Linux / macOS 或命令行运行
 
-1. 从 Releases 下载对应平台的压缩包并解压（或从源码编译）：
-
-```bash
-cp config.example.json config.json
-```
-
-2. 编辑 `config.json` 中的 `api_key`，并生成登录密码哈希写入 `ui.password_hash`：
-
-```bash
-./wb2api hash-password
-```
-
-3. 启动服务：
+1. 从 Releases 下载对应平台的压缩包并解压（或从源码编译），直接启动：
 
 ```bash
 ./wb2api
 ```
 
-默认监听 `127.0.0.1:7863`，管理界面位于 <http://127.0.0.1:7863/ui/>。
+2. 首次启动会自动创建 `config.json` 与随机 `api_key`；打开管理界面 <http://127.0.0.1:7863/ui/> 按页面提示设置管理员密码即可完成初始化（也可先复制 `config.example.json` 并运行 `./wb2api hash-password` 手动配置）。
 
 ### 从源码编译
 
@@ -195,8 +175,8 @@ podman run -d --name workbuddy-gateway \
 
 ## 常见问题
 
-**Windows 双击 `wb2api.exe` 提示找不到 `config.json` 或密码哈希报错**
-请确认已将 `config.example.json` 复制为 `config.json`，并运行 `wb2api-cli.exe hash-password` 将生成的哈希填入 `ui.password_hash`。
+**Windows 双击 `wb2api.exe` 无法自动生成 `config.json` 或保存失败**
+请确认没有把解压目录放在无写入权限的系统目录（如 `Program Files`），确保当前用户对程序所在目录有读写权限；如从旧版升级遇到 `ui.password_hash` 校验报错，可将 `ui.password_hash` 留空后重启，在浏览器初始化页重新设置密码。
 
 **按模型那张表是空的**
 它只统计"上游响应里带 usage 的请求"。刚启动、这段时间没有调用，或者客户端半路断开（上游不发末帧 usage）都会是空的。另外它需要状态目录可写——`usage.json` 写不进去时日志里有一行 `WARN: [usage]`，请求本身不受影响。

@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -56,7 +57,7 @@ func main() {
 // bin/, or a shortcut with an arbitrary Start-In directory) locates config.json
 // and resolves relative paths like ./auths and ./data/state.json properly.
 func resolveConfigWorkdir(configPath string) {
-	if configPath != "config.json" {
+	if filepath.Clean(configPath) != "config.json" {
 		return
 	}
 	if _, err := os.Stat(configPath); err == nil {
@@ -97,13 +98,29 @@ func serve(configPath string) error {
 }
 
 func serveContext(ctx context.Context, configPath string, onReady func(config.Config)) error {
-	cfg, err := config.Load(configPath)
+	if filepath.Clean(configPath) == "config.json" {
+		created, err := config.EnsureInitial(configPath)
+		if err != nil {
+			return err
+		}
+		if created {
+			log.Printf("initialized %s with a generated api_key", configPath)
+		}
+	}
+	cfg, err := config.LoadAllowSetup(configPath)
 	if err != nil {
 		return err
 	}
 	if cfg.APIKey == "change-me" {
 		log.Printf("WARN: api_key is still the example value; the gateway is reachable with a guessable key")
 	}
+	if cfg.UI.Enabled && cfg.UI.PasswordHash == "" {
+		log.Printf("initial setup pending: open web UI to set admin password")
+	}
+
+	var liveAPIKey atomic.Pointer[string]
+	initialKey := cfg.APIKey
+	liveAPIKey.Store(&initialKey)
 
 	p := pool.New(pool.Options{
 		MinPickGap:        cfg.MinPickGap(),
@@ -187,6 +204,10 @@ func serveContext(ctx context.Context, configPath string, onReady func(config.Co
 			Tasks:        sched,
 			Config:       cfg,
 			ConfigPath:   configPath,
+			OnSetup: func(updated config.Config) {
+				k := updated.APIKey
+				liveAPIKey.Store(&k)
+			},
 		})
 		if err != nil {
 			return fmt.Errorf("web ui: %w", err)
@@ -204,15 +225,16 @@ func serveContext(ctx context.Context, configPath string, onReady func(config.Co
 	srv := &http.Server{
 		Addr: cfg.Listen,
 		Handler: httpapi.NewRouter(httpapi.Options{
-			APIKey:      cfg.APIKey,
-			Models:      cfg.Models,
-			ModelSource: models.get,
-			Pool:        p,
-			Upstream:    up,
-			Usage:       usageStore,
-			UI:          ui,
-			Limiter:     limiter(cfg),
-			CORSOrigins: cfg.CORSOrigins,
+			APIKey:       cfg.APIKey,
+			APIKeySource: func() string { return *liveAPIKey.Load() },
+			Models:       cfg.Models,
+			ModelSource:  models.get,
+			Pool:         p,
+			Upstream:     up,
+			Usage:        usageStore,
+			UI:           ui,
+			Limiter:      limiter(cfg),
+			CORSOrigins:  cfg.CORSOrigins,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		// A client that stalls mid-body would otherwise hold an in-flight slot

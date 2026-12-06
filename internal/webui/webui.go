@@ -82,6 +82,9 @@ type Options struct {
 	SessionTTL   time.Duration
 	// Secret signs session cookies. Generate once and keep it in data/.
 	Secret []byte
+	// OnSetup runs after the first-run setup form saves config.json so callers
+	// can refresh live runtime values like the /v1 API key without restarting.
+	OnSetup func(config.Config)
 	// Now is overridable in tests.
 	Now func() time.Time
 }
@@ -195,7 +198,9 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /ui/assets/franken/", s.franken)
 	s.mux.HandleFunc("GET /ui/static/datastar.js", serveDatastar)
 
-	// Login and session.
+	// First-run setup, login and session.
+	s.mux.HandleFunc("GET /ui/setup", s.setupForm)
+	s.mux.HandleFunc("POST /ui/setup", s.setupSubmit)
 	s.mux.HandleFunc("GET /ui/login", s.loginForm)
 	s.mux.HandleFunc("POST /ui/login", s.loginSubmit)
 	s.mux.HandleFunc("POST /ui/logout", s.requireSession(s.logout))
@@ -299,8 +304,22 @@ func (s *Server) currentSession(r *http.Request) (session, bool) {
 	return s.parseSession(c.Value)
 }
 
+func (s *Server) needsSetup() bool {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	return s.opts.PasswordHash == ""
+}
+
 func (s *Server) requireSession(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if s.needsSetup() {
+			if wantsDatastar(r) {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			http.Redirect(w, r, "/ui/setup", http.StatusSeeOther)
+			return
+		}
 		if _, ok := s.currentSession(r); !ok {
 			// A fragment request cannot be answered with the login document:
 			// the caller is waiting for patch events and would either discard
@@ -371,19 +390,20 @@ func overviewOf(accounts []pool.Status) overviewStats {
 }
 
 type page struct {
-	Title    string
-	View     string
-	Dark     bool
-	CSRF     string
-	Error    string
-	Version  string
-	Overview overviewStats
-	Counts   pool.Counts
-	Accounts []pool.Status
-	Waiting  bool
-	UID      string
-	AuthURL  string
-	State    string
+	Title       string
+	View        string
+	Dark        bool
+	CSRF        string
+	Error       string
+	Version     string
+	SetupAPIKey string
+	Overview    overviewStats
+	Counts      pool.Counts
+	Accounts    []pool.Status
+	Waiting     bool
+	UID         string
+	AuthURL     string
+	State       string
 	// LoginStatus is the sign-in state machine's answer for State: pending,
 	// added, failed or expired. It is the one field the status fragments branch
 	// on; Error carries the reason for the two failure states.
@@ -486,6 +506,10 @@ func (s *Server) darkTheme(r *http.Request) bool {
 
 // root is /ui/ itself: a redirect to the landing page, never a rendered page.
 func (s *Server) root(w http.ResponseWriter, r *http.Request) {
+	if s.needsSetup() {
+		http.Redirect(w, r, "/ui/setup", http.StatusSeeOther)
+		return
+	}
 	if _, ok := s.currentSession(r); ok {
 		http.Redirect(w, r, "/ui/overview", http.StatusSeeOther)
 		return
@@ -600,7 +624,94 @@ func (s *Server) patchView(w http.ResponseWriter, d ShellData, body templ.Compon
 	sse.mergeFragments("#main", "inner", content)
 }
 
+func (s *Server) setupForm(w http.ResponseWriter, r *http.Request) {
+	if !s.needsSetup() {
+		http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
+		return
+	}
+	data := s.pageData(r, "首次初始化")
+	data.View = "login"
+	data.SetupAPIKey = s.configNow().APIKey
+	renderPage(w, r, SetupPage(data))
+}
+
+func (s *Server) setupSubmit(w http.ResponseWriter, r *http.Request) {
+	if !s.needsSetup() {
+		http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	pw := r.PostFormValue("password")
+	confirm := r.PostFormValue("confirm_password")
+	apiKey := strings.TrimSpace(r.PostFormValue("api_key"))
+
+	renderErr := func(status int, msg string) {
+		data := s.pageData(r, "首次初始化")
+		data.View = "login"
+		data.Error = msg
+		data.SetupAPIKey = apiKey
+		if data.SetupAPIKey == "" {
+			data.SetupAPIKey = s.configNow().APIKey
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(status)
+		renderComponent(w, r, SetupPage(data))
+	}
+
+	switch {
+	case pw == "":
+		renderErr(http.StatusBadRequest, "管理员密码不能为空。")
+		return
+	case pw != confirm:
+		renderErr(http.StatusBadRequest, "两次输入的密码不一致，请重新确认。")
+		return
+	case apiKey == "" || apiKey == "change-me":
+		renderErr(http.StatusBadRequest, "请设置有效的 API 密钥（不要使用空值或默认示例 change-me）。")
+		return
+	}
+
+	hash, err := config.HashPassword(pw)
+	if err != nil {
+		renderErr(http.StatusBadRequest, fmt.Sprintf("密码哈希生成失败：%v", err))
+		return
+	}
+
+	s.cfgMu.Lock()
+	if s.opts.PasswordHash != "" {
+		s.cfgMu.Unlock()
+		http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
+		return
+	}
+	cfg := s.opts.Config
+	cfg.APIKey = apiKey
+	cfg.UI.Enabled = true
+	cfg.UI.PasswordHash = hash
+	if s.opts.ConfigPath != "" {
+		if err := config.Save(s.opts.ConfigPath, cfg); err != nil {
+			s.cfgMu.Unlock()
+			renderErr(http.StatusInternalServerError, fmt.Sprintf("保存配置失败：%v", err))
+			return
+		}
+	}
+	s.opts.Config = cfg
+	s.opts.PasswordHash = hash
+	s.cfgMu.Unlock()
+
+	if s.opts.OnSetup != nil {
+		s.opts.OnSetup(cfg)
+	}
+	s.issueSessionCookie(w, r)
+	http.Redirect(w, r, "/ui/overview", http.StatusSeeOther)
+}
+
 func (s *Server) loginForm(w http.ResponseWriter, r *http.Request) {
+	if s.needsSetup() {
+		http.Redirect(w, r, "/ui/setup", http.StatusSeeOther)
+		return
+	}
 	if _, ok := s.currentSession(r); ok {
 		http.Redirect(w, r, "/ui/overview", http.StatusSeeOther)
 		return
@@ -616,6 +727,10 @@ func (s *Server) legacySignin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
+	if s.needsSetup() {
+		http.Redirect(w, r, "/ui/setup", http.StatusSeeOther)
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
@@ -629,7 +744,10 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many attempts, try again later", http.StatusTooManyRequests)
 		return
 	}
-	if !config.VerifyPassword(s.opts.PasswordHash, r.PostFormValue("password")) {
+	s.cfgMu.RLock()
+	passwordHash := s.opts.PasswordHash
+	s.cfgMu.RUnlock()
+	if !config.VerifyPassword(passwordHash, r.PostFormValue("password")) {
 		s.noteSigninFailure(ip)
 		data := s.pageData(r, "登录")
 		data.View = "login"
@@ -639,6 +757,11 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		renderComponent(w, r, LoginPage(data))
 		return
 	}
+	s.issueSessionCookie(w, r)
+	http.Redirect(w, r, "/ui/overview", http.StatusSeeOther)
+}
+
+func (s *Server) issueSessionCookie(w http.ResponseWriter, r *http.Request) {
 	value, sess := s.newSession()
 	http.SetCookie(w, &http.Cookie{
 		Name:     cookieName,
@@ -649,7 +772,6 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
 		SameSite: http.SameSiteLaxMode,
 	})
-	http.Redirect(w, r, "/ui/overview", http.StatusSeeOther)
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {

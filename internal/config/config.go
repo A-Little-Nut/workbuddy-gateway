@@ -247,6 +247,16 @@ func Default() Config {
 // Load reads path over the defaults. A missing file is an error: the gateway
 // refuses to start with an implicit configuration and no API key.
 func Load(path string) (Config, error) {
+	return load(path, false)
+}
+
+// LoadAllowSetup reads path like Load, but allows an empty ui.password_hash so
+// the web UI can guide a first-time user through setting an admin password.
+func LoadAllowSetup(path string) (Config, error) {
+	return load(path, true)
+}
+
+func load(path string, allowEmptyPassword bool) (Config, error) {
 	cfg := Default()
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -255,7 +265,56 @@ func Load(path string) (Config, error) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return cfg, fmt.Errorf("parse config: %w", err)
 	}
-	return cfg, cfg.Validate()
+	return cfg, cfg.validate(allowEmptyPassword)
+}
+
+// EnsureInitial creates a starter config.json with a random api_key when path
+// does not exist yet, or replaces the placeholder "change-me" key when the UI
+// password has not been configured yet.
+func EnsureInitial(path string) (bool, error) {
+	_, err := os.Stat(path)
+	if err == nil {
+		cfg, loadErr := LoadAllowSetup(path)
+		if loadErr != nil {
+			return false, nil
+		}
+		if cfg.UI.Enabled && cfg.UI.PasswordHash == "" && (strings.TrimSpace(cfg.APIKey) == "" || cfg.APIKey == "change-me") {
+			key, keyErr := GenerateAPIKey()
+			if keyErr != nil {
+				return false, keyErr
+			}
+			cfg.APIKey = key
+			if saveErr := SaveAllowSetup(path, cfg); saveErr != nil {
+				return false, saveErr
+			}
+		}
+		return false, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+
+	cfg := Default()
+	cfg.Listen = "127.0.0.1:7863"
+	cfg.Models = []string{"deepseek-v3.1", "glm-5.2"}
+	cfg.UI.Enabled = true
+	cfg.Tasks.Enabled = true
+
+	examplePath := filepath.Join(filepath.Dir(path), "config.example.json")
+	if raw, readErr := os.ReadFile(examplePath); readErr == nil {
+		_ = json.Unmarshal(raw, &cfg)
+	}
+	if strings.TrimSpace(cfg.APIKey) == "" || cfg.APIKey == "change-me" {
+		key, keyErr := GenerateAPIKey()
+		if keyErr != nil {
+			return false, keyErr
+		}
+		cfg.APIKey = key
+	}
+	if err := SaveAllowSetup(path, cfg); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Save is the write counterpart of Load. It validates cfg first — a rejected
@@ -268,7 +327,17 @@ func Load(path string) (Config, error) {
 // file is always mode 0600 because it may hold the API key and the password
 // hash.
 func Save(path string, cfg Config) error {
-	if err := cfg.Validate(); err != nil {
+	return save(path, cfg, false)
+}
+
+// SaveAllowSetup saves cfg while permitting an empty ui.password_hash during
+// first-run initialization.
+func SaveAllowSetup(path string, cfg Config) error {
+	return save(path, cfg, true)
+}
+
+func save(path string, cfg Config, allowEmptyPassword bool) error {
+	if err := cfg.validate(allowEmptyPassword); err != nil {
 		return err
 	}
 	raw, err := marshal(path, cfg)
@@ -362,6 +431,10 @@ func writeAtomic(path string, raw []byte) (err error) {
 // Validate checks required fields and pre-parses every duration so that a typo
 // fails at startup instead of mid-request.
 func (c *Config) Validate() error {
+	return c.validate(false)
+}
+
+func (c *Config) validate(allowEmptyPassword bool) error {
 	if c.Listen == "" {
 		return errors.New("listen must not be empty")
 	}
@@ -373,7 +446,7 @@ func (c *Config) Validate() error {
 	if strings.TrimSpace(c.APIKey) == "" {
 		return errors.New("api_key must not be empty")
 	}
-	if c.UI.Enabled && c.UI.PasswordHash == "" {
+	if !allowEmptyPassword && c.UI.Enabled && c.UI.PasswordHash == "" {
 		return errors.New("ui.enabled requires ui.password_hash; run `wb2api hash-password`")
 	}
 	for name, v := range map[string]string{

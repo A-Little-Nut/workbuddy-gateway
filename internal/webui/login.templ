@@ -26,3 +26,37 @@ templ loginContent(d page) {
 		</div>
 	</section>
 }
+
+// SetupPage renders the first-run setup card when ui.password_hash is empty.
+templ SetupPage(d page) {
+	@Shell(d.shellData(), setupContent(d))
+}
+
+templ setupContent(d page) {
+	<section class="page active" data-page="setup">
+		<div class="login-wrap">
+			<div class="uk-card uk-card-default uk-card-body login-card">
+				<div class="login-brand"><span class="brand-mark">WB</span><span>WorkBuddy 网关 · 首次初始化</span></div>
+				<p class="text-sm text-muted-foreground mb-4">已自动创建 config.json 并生成随机 API 密钥。请设置管理后台登录密码，保存后即可进入后台添加账号。</p>
+				if d.Error != "" {
+					<div class="uk-alert uk-alert-destructive mb-4"><div class="uk-alert-title">{ d.Error }</div></div>
+				}
+				<form method="post" action="/ui/setup">
+					<div class="field">
+						<label class="field-label" for="setup-pwd">设置管理员密码</label>
+						<input id="setup-pwd" class="uk-input" type="password" name="password" placeholder="请输入管理密码" autocomplete="new-password" autofocus required/>
+					</div>
+					<div class="field mt-3">
+						<label class="field-label" for="setup-pwd2">确认管理员密码</label>
+						<input id="setup-pwd2" class="uk-input" type="password" name="confirm_password" placeholder="请再次输入密码" autocomplete="new-password" required/>
+					</div>
+					<div class="field mt-3">
+						<label class="field-label" for="setup-apikey">API 密钥（调用 /v1 接口时使用，可直接使用或修改）</label>
+						<input id="setup-apikey" class="uk-input font-mono" type="text" name="api_key" value={ d.SetupAPIKey } placeholder="wb-..." required/>
+					</div>
+					<button class="uk-btn uk-btn-primary mt-4 w-full" type="submit">保存并进入管理后台</button>
+				</form>
+			</div>
+		</div>
+	</section>
+}

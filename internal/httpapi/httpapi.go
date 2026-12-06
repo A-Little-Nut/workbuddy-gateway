@@ -16,7 +16,10 @@ import (
 // Options wires the router.
 type Options struct {
 	APIKey string
-	Models []string
+	// APIKeySource, when set, supplies the active API key dynamically (e.g. after
+	// first-run web setup) instead of reading the static APIKey value.
+	APIKeySource func() string
+	Models       []string
 	// ModelSource, when set, supplies the live catalogue fetched from upstream.
 	ModelSource func() []upstream.ModelInfo
 	Pool        *pool.Pool
@@ -62,9 +65,13 @@ func newMux(o Options) *http.ServeMux {
 
 	auth := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			if o.APIKey != "" {
+			key := o.APIKey
+			if o.APIKeySource != nil {
+				key = o.APIKeySource()
+			}
+			if key != "" {
 				got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-				if subtle.ConstantTimeCompare([]byte(got), []byte(o.APIKey)) != 1 {
+				if subtle.ConstantTimeCompare([]byte(got), []byte(key)) != 1 {
 					writeError(w, http.StatusUnauthorized, "invalid_api_key", "missing or invalid API key")
 					return
 				}

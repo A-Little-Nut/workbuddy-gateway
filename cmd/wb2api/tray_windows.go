@@ -199,7 +199,7 @@ func runApp(configPath string, noOpen bool) error {
 	if exists {
 		if !noOpen {
 			url := "http://127.0.0.1:7863/ui/"
-			if cfg, cfgErr := config.Load(configPath); cfgErr == nil {
+			if cfg, cfgErr := config.LoadAllowSetup(configPath); cfgErr == nil {
 				url = uiURL(cfg)
 			}
 			openShellTarget(url)
@@ -281,7 +281,11 @@ func runApp(configPath string, noOpen bool) error {
 			app.listen = cfg.Listen
 			app.url = uiURL(cfg)
 			app.mu.Unlock()
-			procPostMessageW.Call(hwnd, wmGatewayReady, 0, 0)
+			var setupFlag uintptr
+			if cfg.UI.Enabled && cfg.UI.PasswordHash == "" {
+				setupFlag = 1
+			}
+			procPostMessageW.Call(hwnd, wmGatewayReady, setupFlag, 0)
 		})
 		app.mu.Lock()
 		app.serveErr = srvErr
@@ -344,10 +348,16 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return 0
 		}
 		u := app.currentURL()
+		title := "WorkBuddy 网关已启动"
+		body := fmt.Sprintf("服务运行在 %s\n点击托盘图标可打开管理后台，右键可退出。", u)
+		if wParam == 1 {
+			title = "WorkBuddy 网关首次启动"
+			body = fmt.Sprintf("已自动生成 config.json 与随机 API 密钥，请在浏览器 %s 设置管理密码。", u)
+		}
 		app.updateTrayTipAndBalloon(
 			app.currentTip(),
-			"WorkBuddy 网关已启动",
-			fmt.Sprintf("服务运行在 %s\n点击托盘图标可打开管理后台，右键可退出。", u),
+			title,
+			body,
 		)
 		if !app.noOpen {
 			app.openBrowserDebounced()
@@ -643,9 +653,9 @@ func formatStartupError(err error, logPath string) string {
 		b.WriteString(msg)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
-			b.WriteString("\n\n未找到 config.json。请先复制 config.example.json 为 config.json，设置 api_key，并运行 wb2api-cli.exe hash-password 生成管理后台密码哈希填入 ui.password_hash。")
+			b.WriteString("\n\n未找到配置文件。使用默认 config.json 时程序会在首次启动自动创建并引导初始化；如通过 -config 指定了其他路径，请确认文件存在且目录可写。")
 		case strings.Contains(low, "ui.password_hash") || strings.Contains(low, "api_key"):
-			b.WriteString("\n\n请先检查 config.json 配置：需设置非空 api_key，并通过 wb2api-cli.exe hash-password 生成密码哈希填入 ui.password_hash。")
+			b.WriteString("\n\n请先检查 config.json 配置：需设置非空 api_key；若要通过网页端完成首次密码设置，可将 ui.password_hash 留空后重启，或运行 wb2api-cli.exe hash-password 生成哈希。")
 		case strings.Contains(low, "only one usage of each socket address") || strings.Contains(low, "address already in use"):
 			b.WriteString("\n\n端口已被其他程序占用，请检查是否有旧的网关进程正在运行，或修改 config.json 中的 listen 端口。")
 		}
